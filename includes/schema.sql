@@ -1,0 +1,186 @@
+-- Signature CRM schema (MySQL 5.7+ / MariaDB 10.3+)
+SET NAMES utf8mb4;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(60) NOT NULL UNIQUE,
+  full_name VARCHAR(120) NOT NULL DEFAULT '',
+  email VARCHAR(190) NOT NULL DEFAULT '',
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('admin','user') NOT NULL DEFAULT 'user',
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  all_sites TINYINT(1) NOT NULL DEFAULT 1,
+  last_login DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sites (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  base_url VARCHAR(255) NOT NULL,
+  sitemap_url VARCHAR(255) NOT NULL DEFAULT '',
+  gsc_property VARCHAR(255) NOT NULL DEFAULT '',
+  ga4_property VARCHAR(64) NOT NULL DEFAULT '',
+  key_pages TEXT NULL,
+  color VARCHAR(16) NOT NULL DEFAULT '#6366f1',
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  crawl_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_sites (
+  user_id INT UNSIGNED NOT NULL,
+  site_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (user_id, site_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS settings (
+  k VARCHAR(64) NOT NULL PRIMARY KEY,
+  v MEDIUMTEXT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS metrics_daily (
+  site_id INT UNSIGNED NOT NULL,
+  d DATE NOT NULL,
+  gsc_clicks INT NULL,
+  gsc_impressions INT NULL,
+  gsc_ctr DECIMAL(8,4) NULL,
+  gsc_position DECIMAL(8,2) NULL,
+  ga_sessions INT NULL,
+  ga_organic INT NULL,
+  ga_users INT NULL,
+  PRIMARY KEY (site_id, d)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS top_queries (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id INT UNSIGNED NOT NULL,
+  query VARCHAR(500) NOT NULL,
+  clicks INT NOT NULL DEFAULT 0,
+  impressions INT NOT NULL DEFAULT 0,
+  ctr DECIMAL(8,4) NOT NULL DEFAULT 0,
+  position DECIMAL(8,2) NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL,
+  KEY (site_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS top_pages (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id INT UNSIGNED NOT NULL,
+  page VARCHAR(1000) NOT NULL,
+  clicks INT NOT NULL DEFAULT 0,
+  impressions INT NOT NULL DEFAULT 0,
+  ctr DECIMAL(8,4) NOT NULL DEFAULT 0,
+  position DECIMAL(8,2) NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL,
+  KEY (site_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS channels (
+  site_id INT UNSIGNED NOT NULL,
+  channel VARCHAR(80) NOT NULL,
+  sessions INT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (site_id, channel)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS seo_snapshots (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id INT UNSIGNED NOT NULL,
+  d DATE NOT NULL,
+  organic_keywords INT NULL,
+  organic_traffic_est INT NULL,
+  top3 INT NULL,
+  top10 INT NULL,
+  domain_rank INT NULL,
+  backlinks INT NULL,
+  ref_domains INT NULL,
+  UNIQUE KEY site_day (site_id, d)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS site_urls (
+  site_id INT UNSIGNED NOT NULL,
+  url_hash CHAR(40) NOT NULL,
+  url TEXT NOT NULL,
+  lastmod VARCHAR(40) NULL,
+  first_seen DATETIME NOT NULL,
+  last_seen DATETIME NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (site_id, url_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS page_snapshots (
+  site_id INT UNSIGNED NOT NULL,
+  url_hash CHAR(40) NOT NULL,
+  url TEXT NOT NULL,
+  status_code INT NULL,
+  title TEXT NULL,
+  meta_description TEXT NULL,
+  h1 TEXT NULL,
+  canonical TEXT NULL,
+  robots VARCHAR(255) NULL,
+  word_count INT NULL,
+  content_hash CHAR(40) NULL,
+  checked_at DATETIME NOT NULL,
+  PRIMARY KEY (site_id, url_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS crawls (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id INT UNSIGNED NOT NULL,
+  started_at DATETIME NOT NULL,
+  finished_at DATETIME NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'running',
+  is_baseline TINYINT(1) NOT NULL DEFAULT 0,
+  urls_total INT NOT NULL DEFAULT 0,
+  urls_added INT NOT NULL DEFAULT 0,
+  urls_removed INT NOT NULL DEFAULT 0,
+  pages_checked INT NOT NULL DEFAULT 0,
+  changes_count INT NOT NULL DEFAULT 0,
+  message TEXT NULL,
+  KEY (site_id, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS changes (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id INT UNSIGNED NOT NULL,
+  crawl_id INT UNSIGNED NOT NULL,
+  change_type VARCHAR(40) NOT NULL,
+  severity ENUM('info','warning','critical') NOT NULL DEFAULT 'info',
+  url TEXT NOT NULL,
+  old_value TEXT NULL,
+  new_value TEXT NULL,
+  detected_at DATETIME NOT NULL,
+  KEY (site_id, detected_at),
+  KEY (crawl_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NULL,
+  action VARCHAR(60) NOT NULL,
+  detail TEXT NULL,
+  status ENUM('ok','error') NOT NULL DEFAULT 'ok',
+  ip VARCHAR(45) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ip VARCHAR(45) NOT NULL,
+  username VARCHAR(60) NOT NULL DEFAULT '',
+  attempted_at DATETIME NOT NULL,
+  KEY (ip, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS work_log (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  site_id INT UNSIGNED NULL,
+  work_date DATE NOT NULL,
+  note TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY (work_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
