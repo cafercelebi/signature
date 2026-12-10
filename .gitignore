@@ -1,0 +1,8 @@
+# Sunucuya ozel / gizli dosyalar - GitHub'a gitmez
+config.php
+storage/
+.well-known/
+.ftpquota
+error_log
+*.log
+.ftp-deploy-sync-state.json
