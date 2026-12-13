@@ -218,45 +218,45 @@ function url_for(string $page, array $params = []): string
 function migrate(): void
 {
     $v = (int)setting('schema_version', '1');
-    if ($v >= 3) {
+    if ($v >= 4) {
         return;
     }
-    if ($v === 2) {
-        migrate_windsor_cleanup();
-        return;
+    $sql = [];
+    if ($v < 2) {
+        $sql = [
+            "ALTER TABLE sites ADD COLUMN target_keywords TEXT NULL",
+            "ALTER TABLE sites ADD COLUMN competitors TEXT NULL",
+            "ALTER TABLE metrics_daily ADD COLUMN ga_conversions INT NULL",
+            "CREATE TABLE IF NOT EXISTS work_log (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL,
+              site_id INT UNSIGNED NULL, work_date DATE NOT NULL, note TEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              KEY (work_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS keyword_ranks (site_id INT UNSIGNED NOT NULL, keyword VARCHAR(190) NOT NULL, d DATE NOT NULL,
+              position DECIMAL(8,2) NULL, clicks INT NOT NULL DEFAULT 0, impressions INT NOT NULL DEFAULT 0,
+              PRIMARY KEY (site_id, keyword, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS site_health (site_id INT UNSIGNED NOT NULL, d DATE NOT NULL, http_status INT NOT NULL DEFAULT 0,
+              ssl_days INT NULL, ai_blocked VARCHAR(255) NOT NULL DEFAULT '', psi_score INT NULL, lcp_ms INT NULL, cls DECIMAL(6,3) NULL,
+              checked_at DATETIME NOT NULL, PRIMARY KEY (site_id, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS competitor_snapshots (site_id INT UNSIGNED NOT NULL, domain VARCHAR(190) NOT NULL, d DATE NOT NULL,
+              organic_keywords INT NULL, organic_traffic_est INT NULL, top10 INT NULL, domain_rank INT NULL, backlinks INT NULL,
+              PRIMARY KEY (site_id, domain, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        ];
     }
-    $pdo = db();
-    $sql = [
-        "ALTER TABLE sites ADD COLUMN target_keywords TEXT NULL",
-        "ALTER TABLE sites ADD COLUMN competitors TEXT NULL",
-        "ALTER TABLE metrics_daily ADD COLUMN ga_conversions INT NULL",
-        "CREATE TABLE IF NOT EXISTS work_log (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL,
-          site_id INT UNSIGNED NULL, work_date DATE NOT NULL, note TEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          KEY (work_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        "CREATE TABLE IF NOT EXISTS keyword_ranks (site_id INT UNSIGNED NOT NULL, keyword VARCHAR(190) NOT NULL, d DATE NOT NULL,
-          position DECIMAL(8,2) NULL, clicks INT NOT NULL DEFAULT 0, impressions INT NOT NULL DEFAULT 0,
-          PRIMARY KEY (site_id, keyword, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        "CREATE TABLE IF NOT EXISTS site_health (site_id INT UNSIGNED NOT NULL, d DATE NOT NULL, http_status INT NOT NULL DEFAULT 0,
-          ssl_days INT NULL, ai_blocked VARCHAR(255) NOT NULL DEFAULT '', psi_score INT NULL, lcp_ms INT NULL, cls DECIMAL(6,3) NULL,
-          checked_at DATETIME NOT NULL, PRIMARY KEY (site_id, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        "CREATE TABLE IF NOT EXISTS competitor_snapshots (site_id INT UNSIGNED NOT NULL, domain VARCHAR(190) NOT NULL, d DATE NOT NULL,
-          organic_keywords INT NULL, organic_traffic_est INT NULL, top10 INT NULL, domain_rank INT NULL, backlinks INT NULL,
-          PRIMARY KEY (site_id, domain, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-    ];
+    if ($v < 3) {
+        // Windsor.ai was removed: drop its stored key, move anyone using it to Google
+        $sql[] = "DELETE FROM settings WHERE k = 'windsor_api_key'";
+        $sql[] = "UPDATE settings SET v = 'google' WHERE k = 'data_source' AND v = 'windsor'";
+    }
+    if ($v < 4) {
+        foreach (['ga_paid INT NULL', 'ads_clicks INT NULL', 'ads_cost DECIMAL(12,2) NULL', 'conv_organic INT NULL', 'conv_paid INT NULL'] as $col) {
+            $sql[] = "ALTER TABLE metrics_daily ADD COLUMN $col";
+        }
+    }
     foreach ($sql as $q) {
         try {
-            $pdo->exec($q);
+            db()->exec($q);
         } catch (PDOException $ex) {
             if ((int)($ex->errorInfo[1] ?? 0) !== 1060) throw $ex; // 1060 = column already exists
         }
     }
-    set_setting('schema_version', '2');
-    migrate_windsor_cleanup();
-}
-
-function migrate_windsor_cleanup(): void
-{
-    db()->exec("DELETE FROM settings WHERE k = 'windsor_api_key'");
-    db()->exec("UPDATE settings SET v = 'google' WHERE k = 'data_source' AND v = 'windsor'");
-    set_setting('schema_version', '3');
+    set_setting('schema_version', '4');
 }

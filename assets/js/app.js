@@ -77,6 +77,8 @@
         datasets: [
           { type: 'line', label: 'Organic sessions', data: S.organic, borderColor: '#10b981', backgroundColor: '#10b981',
             tension: .35, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 5, order: 0 },
+          { type: 'line', label: 'Paid sessions (ads)', data: S.paid, borderColor: '#6d4aff', backgroundColor: '#6d4aff',
+            tension: .35, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 5, order: 0 },
           { label: 'All sessions', data: S.sessions, backgroundColor: grad(ctx, 'rgba(245,158,11,.85)', 'rgba(244,63,94,.55)'),
             borderRadius: 6, maxBarThickness: 18, order: 1 }
         ]

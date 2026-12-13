@@ -36,6 +36,7 @@ class Sync
                 $log[] = self::wrap('GA4', fn() => self::ga4($site, $from, $to, $from28));
                 // separate step: a missing key-event metric must not break the traffic sync
                 $log[] = self::wrap('Conversions', fn() => self::conversions($site, $from, $to));
+                $log[] = self::wrap('Google Ads', fn() => self::ads($site, $from, $to));
             } else {
                 $log[] = [true, 'GA4: skipped (no property set for this site)'];
             }
@@ -122,10 +123,10 @@ class Sync
         }
 
         $pdo = db();
-        $st = $pdo->prepare('INSERT INTO metrics_daily (site_id, d, ga_sessions, ga_organic, ga_users) VALUES (?,?,?,?,?)
-            ON DUPLICATE KEY UPDATE ga_sessions=VALUES(ga_sessions), ga_organic=VALUES(ga_organic), ga_users=VALUES(ga_users)');
+        $st = $pdo->prepare('INSERT INTO metrics_daily (site_id, d, ga_sessions, ga_organic, ga_paid, ga_users) VALUES (?,?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE ga_sessions=VALUES(ga_sessions), ga_organic=VALUES(ga_organic), ga_paid=VALUES(ga_paid), ga_users=VALUES(ga_users)');
         foreach ($byDate as $d => $v) {
-            $st->execute([$site['id'], $d, $v['sessions'] ?? 0, $v['organic'] ?? 0, $v['users'] ?? null]);
+            $st->execute([$site['id'], $d, $v['sessions'] ?? 0, $v['organic'] ?? 0, $v['paid'] ?? 0, $v['users'] ?? null]);
         }
         $now = date('Y-m-d H:i:s');
         $pdo->prepare('DELETE FROM channels WHERE site_id = ?')->execute([$site['id']]);
@@ -142,6 +143,15 @@ class Sync
         if (strcasecmp($channel, 'Organic Search') === 0) {
             $byDate[$d]['organic'] = ($byDate[$d]['organic'] ?? 0) + $sessions;
         }
+        if (self::isPaid($channel)) {
+            $byDate[$d]['paid'] = ($byDate[$d]['paid'] ?? 0) + $sessions;
+        }
+    }
+
+    /** GA4 default channel groups that come from ads (Google Ads search, PMax, shopping, video, display, paid social). */
+    public static function isPaid(string $channel): bool
+    {
+        return (bool)preg_match('/^(paid |cross-network$|display$)/i', $channel);
     }
 
     private static function seo(array $site): string
@@ -199,15 +209,36 @@ class Sync
         return array_slice(array_values(array_unique(array_filter($kws, fn($k) => $k !== ''))), 0, 50);
     }
 
-    /** GA4 key events (formerly "conversions") per day. */
+    /** GA4 key events (formerly "conversions") per day, split into organic search and ads. */
     private static function conversions(array $site, string $from, string $to): string
     {
         $byDate = [];
-        foreach (self::google()->ga4Report($site['ga4_property'], $from, $to, ['date'], ['keyEvents']) as $r) {
-            $byDate[substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2)] = (int)$r['keyEvents'];
+        foreach (self::google()->ga4Report($site['ga4_property'], $from, $to, ['date', 'sessionDefaultChannelGroup'], ['keyEvents']) as $r) {
+            $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
+            $n = (int)$r['keyEvents'];
+            $byDate[$d] = $byDate[$d] ?? ['all' => 0, 'organic' => 0, 'paid' => 0];
+            $byDate[$d]['all'] += $n;
+            if (strcasecmp($r['sessionDefaultChannelGroup'], 'Organic Search') === 0) $byDate[$d]['organic'] += $n;
+            if (self::isPaid($r['sessionDefaultChannelGroup'])) $byDate[$d]['paid'] += $n;
         }
-        $st = db()->prepare('INSERT INTO metrics_daily (site_id, d, ga_conversions) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ga_conversions = VALUES(ga_conversions)');
-        foreach ($byDate as $d => $n) $st->execute([$site['id'], $d, $n]);
-        return array_sum($byDate) . ' key events in ' . count($byDate) . ' days';
+        $st = db()->prepare('INSERT INTO metrics_daily (site_id, d, ga_conversions, conv_organic, conv_paid) VALUES (?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE ga_conversions = VALUES(ga_conversions), conv_organic = VALUES(conv_organic), conv_paid = VALUES(conv_paid)');
+        foreach ($byDate as $d => $c) $st->execute([$site['id'], $d, $c['all'], $c['organic'], $c['paid']]);
+        return array_sum(array_column($byDate, 'all')) . ' key events in ' . count($byDate) . ' days';
+    }
+
+    /** Google Ads clicks and cost, read through GA4 (needs Google Ads linked to the GA4 property). */
+    private static function ads(array $site, string $from, string $to): string
+    {
+        $rows = self::google()->ga4Report($site['ga4_property'], $from, $to, ['date'], ['advertiserAdClicks', 'advertiserAdCost']);
+        $st = db()->prepare('INSERT INTO metrics_daily (site_id, d, ads_clicks, ads_cost) VALUES (?,?,?,?)
+            ON DUPLICATE KEY UPDATE ads_clicks = VALUES(ads_clicks), ads_cost = VALUES(ads_cost)');
+        foreach ($rows as $r) {
+            $st->execute([$site['id'], substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2),
+                (int)$r['advertiserAdClicks'], round($r['advertiserAdCost'], 2)]);
+        }
+        $clicks = array_sum(array_column($rows, 'advertiserAdClicks'));
+        return $rows ? "$clicks ad clicks, $" . number_format(array_sum(array_column($rows, 'advertiserAdCost')), 2) . ' spend'
+            : 'no Google Ads data (link Google Ads to GA4: Admin → Product links)';
     }
 }

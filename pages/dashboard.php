@@ -26,7 +26,8 @@ $pStart = date('Y-m-d', strtotime("$pEnd -" . ($range - 1) . ' days'));
 
 $sumSql = 'SELECT SUM(gsc_clicks) clicks, SUM(gsc_impressions) impr,
     SUM(gsc_position * gsc_impressions) / NULLIF(SUM(gsc_impressions),0) pos,
-    SUM(ga_sessions) sessions, SUM(ga_organic) organic, SUM(ga_users) users, SUM(ga_conversions) conv, COUNT(*) n
+    SUM(ga_sessions) sessions, SUM(ga_organic) organic, SUM(ga_users) users, SUM(ga_conversions) conv,
+    SUM(conv_organic) conv_org, SUM(conv_paid) conv_paid, SUM(ga_paid) paid, SUM(ads_clicks) ad_clicks, SUM(ads_cost) ad_cost, COUNT(*) n
     FROM metrics_daily WHERE site_id = ? AND d BETWEEN ? AND ?';
 $q = db()->prepare($sumSql);
 $q->execute([$sid, $start, $end]);
@@ -36,9 +37,9 @@ $prev = $q->fetch();
 $ctr = fn($r) => ($r['impr'] ?? 0) > 0 ? $r['clicks'] / $r['impr'] * 100 : null;
 $f = fn($v) => $v === null ? null : (float)$v;
 
-$daily = db()->prepare('SELECT d, gsc_clicks, gsc_impressions, gsc_position, ga_sessions, ga_organic FROM metrics_daily WHERE site_id = ? AND d BETWEEN ? AND ? ORDER BY d');
+$daily = db()->prepare('SELECT d, gsc_clicks, gsc_impressions, gsc_position, ga_sessions, ga_organic, ga_paid FROM metrics_daily WHERE site_id = ? AND d BETWEEN ? AND ? ORDER BY d');
 $daily->execute([$sid, $start, $end]);
-$series = ['labels' => [], 'clicks' => [], 'impr' => [], 'pos' => [], 'sessions' => [], 'organic' => []];
+$series = ['labels' => [], 'clicks' => [], 'impr' => [], 'pos' => [], 'sessions' => [], 'organic' => [], 'paid' => []];
 foreach ($daily as $r) {
     $series['labels'][] = date('j M', strtotime($r['d']));
     $series['clicks'][] = $r['gsc_clicks'] === null ? null : (int)$r['gsc_clicks'];
@@ -46,6 +47,7 @@ foreach ($daily as $r) {
     $series['pos'][] = $r['gsc_position'] === null ? null : (float)$r['gsc_position'];
     $series['sessions'][] = $r['ga_sessions'] === null ? null : (int)$r['ga_sessions'];
     $series['organic'][] = $r['ga_organic'] === null ? null : (int)$r['ga_organic'];
+    $series['paid'][] = $r['ga_paid'] === null ? null : (int)$r['ga_paid'];
 }
 
 $ch = db()->prepare('SELECT channel, sessions FROM channels WHERE site_id = ? ORDER BY sessions DESC');
@@ -121,7 +123,7 @@ $hasData = (int)($cur['n'] ?? 0) > 0;
 <?php endif; ?>
 
 <div class="grid kpis">
-  <div class="card kpi c-indigo"><div class="icon"><?= icon('click') ?></div><div class="label">Search clicks</div>
+  <div class="card kpi c-indigo"><div class="icon"><?= icon('click') ?></div><div class="label">Organic clicks (Google)</div>
     <div class="value"><?= fmt_num($cur['clicks']) ?></div><div class="foot"><?= fmt_delta($f($cur['clicks']), $f($prev['clicks'])) ?> vs prev.</div></div>
   <div class="card kpi c-sky"><div class="icon"><?= icon('eye') ?></div><div class="label">Impressions</div>
     <div class="value"><?= fmt_num($cur['impr']) ?></div><div class="foot"><?= fmt_delta($f($cur['impr']), $f($prev['impr'])) ?> vs prev.</div></div>
@@ -134,7 +136,11 @@ $hasData = (int)($cur['n'] ?? 0) > 0;
   <div class="card kpi c-rose"><div class="icon"><?= icon('users') ?></div><div class="label">Total sessions</div>
     <div class="value"><?= fmt_num($cur['sessions']) ?></div><div class="foot"><?= fmt_delta($f($cur['sessions']), $f($prev['sessions'])) ?> vs prev.</div></div>
   <div class="card kpi c-emerald"><div class="icon"><?= icon('award') ?></div><div class="label">Conversions</div>
-    <div class="value"><?= fmt_num($cur['conv']) ?></div><div class="foot"><?= $cur['conv'] === null ? 'GA4 key events not synced yet' : fmt_delta($f($cur['conv']), $f($prev['conv'])) . ' vs prev.' ?></div></div>
+    <div class="value"><?= fmt_num($cur['conv']) ?></div><div class="foot"><?= $cur['conv'] === null ? 'GA4 key events not synced yet' : fmt_delta($f($cur['conv']), $f($prev['conv'])) . ' vs prev.<br>Organic ' . fmt_num($cur['conv_org']) . ' · Ads ' . fmt_num($cur['conv_paid']) ?></div></div>
+  <div class="card kpi c-indigo"><div class="icon"><?= icon('click') ?></div><div class="label">Ad clicks (Google Ads)</div>
+    <div class="value"><?= fmt_num($cur['ad_clicks']) ?></div><div class="foot"><?= $cur['ad_clicks'] === null ? 'Link Google Ads to GA4' : fmt_delta($f($cur['ad_clicks']), $f($prev['ad_clicks'])) . ' vs prev.<br>' . fmt_num($cur['paid']) . ' paid sessions' ?></div></div>
+  <div class="card kpi c-rose"><div class="icon"><?= icon('chart') ?></div><div class="label">Ad spend</div>
+    <div class="value"><?= $cur['ad_cost'] === null ? '–' : '$' . fmt_num($cur['ad_cost']) ?></div><div class="foot"><?= $cur['ad_cost'] === null ? 'Link Google Ads to GA4' : fmt_delta($f($cur['ad_cost']), $f($prev['ad_cost']), true) . ' vs prev.<br>' . ((int)$cur['conv_paid'] > 0 ? '$' . fmt_num($cur['ad_cost'] / $cur['conv_paid'], 2) . ' per conversion' : 'no ad conversions') ?></div></div>
 </div>
 
 <div class="card" style="margin-bottom:20px">
@@ -183,7 +189,7 @@ $hasData = (int)($cur['n'] ?? 0) > 0;
 
 <div class="grid cols-2" style="margin-bottom:20px">
   <div class="card">
-    <div class="card-h"><div><h3>Traffic</h3><div class="sub">Google Analytics 4 · total vs organic sessions</div></div></div>
+    <div class="card-h"><div><h3>Traffic</h3><div class="sub">Google Analytics 4 · total, organic and paid sessions</div></div></div>
     <div class="card-b"><div class="chart-box"><canvas id="chartGa"></canvas></div></div>
   </div>
   <div class="card">
