@@ -14,7 +14,7 @@ class Sync
     }
 
     /** Runs a full sync for one site. Returns list of [ok(bool), message]. */
-    public static function site(array $site, int $days = 90): array
+    public static function site(array $site, int $days = 180): array
     {
         @set_time_limit(600);
         $log = [];

@@ -14,9 +14,12 @@ $sid = (int)$site['id'];
 $range = in_array((int)($_GET['range'] ?? 28), [7, 28, 90], true) ? (int)($_GET['range'] ?? 28) : 28;
 
 // Current and previous period from stored daily metrics
-$latest = db()->prepare('SELECT MAX(d) FROM metrics_daily WHERE site_id = ?');
+// End on the last day both sources have data: Search Console lags GA4 by 2-3 days, so a GA4-based end date
+// would leave the newest days without clicks and show a false drop.
+$latest = db()->prepare('SELECT MAX(CASE WHEN gsc_clicks IS NOT NULL THEN d END) g, MAX(CASE WHEN ga_sessions IS NOT NULL THEN d END) a FROM metrics_daily WHERE site_id = ?');
 $latest->execute([$sid]);
-$end = $latest->fetchColumn() ?: date('Y-m-d', strtotime('-1 day'));
+$ends = array_filter($latest->fetch() ?: []);
+$end = $ends ? min($ends) : date('Y-m-d', strtotime('-1 day'));
 $start = date('Y-m-d', strtotime("$end -" . ($range - 1) . ' days'));
 $pEnd = date('Y-m-d', strtotime("$start -1 day"));
 $pStart = date('Y-m-d', strtotime("$pEnd -" . ($range - 1) . ' days'));
