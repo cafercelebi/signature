@@ -5,7 +5,7 @@
 declare(strict_types=1);
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_VERSION', '1.0.0');
+define('APP_VERSION', '2.0.0');
 define('APP_NAME', 'Signature CRM');
 
 if (!is_file(APP_ROOT . '/config.php')) {

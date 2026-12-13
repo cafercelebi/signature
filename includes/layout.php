@@ -93,7 +93,7 @@ function layout_start(string $title, string $active, ?array $sites = null, ?arra
       <a href="<?= e(url_for('profile')) ?>" class="<?= $active === 'profile' ? 'active' : '' ?>"><?= icon('profile') ?><span>My Profile</span></a>
       <a href="logout.php"><?= icon('logout') ?><span>Sign out</span></a>
     </nav>
-    <div class="sidebar-foot">Signature Group of Companies<br>v<?= APP_VERSION ?></div>
+    <div class="sidebar-foot">Signature Group of Companies<br>v<?= APP_VERSION ?> · © 2027</div>
   </aside>
   <div class="main">
     <header class="topbar">
