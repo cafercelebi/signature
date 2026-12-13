@@ -4,7 +4,7 @@ if (!defined('APP_ROOT')) { exit; }
 
 /**
  * Pulls Search Console, GA4 and SEO metrics into the local database.
- * Source is chosen in Settings: "google" (service account) or "windsor" (Windsor.ai API key).
+ * Source is chosen in Settings: "google" (service account) or "none".
  */
 class Sync
 {
@@ -23,24 +23,24 @@ class Sync
         $from28 = date('Y-m-d', strtotime('-28 days'));
         $src = self::source();
 
-        if ($src === 'google' || $src === 'windsor') {
+        if ($src === 'google') {
             if ($site['gsc_property'] !== '') {
-                $log[] = self::wrap('Search Console', fn() => self::gsc($site, $src, $from, $to, $from28));
+                $log[] = self::wrap('Search Console', fn() => self::gsc($site, $from, $to, $from28));
                 if (trim((string)($site['target_keywords'] ?? '')) !== '') {
-                    $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $src, $to));
+                    $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $to));
                 }
             } else {
                 $log[] = [true, 'Search Console: skipped (no property set for this site)'];
             }
             if ($site['ga4_property'] !== '') {
-                $log[] = self::wrap('GA4', fn() => self::ga4($site, $src, $from, $to, $from28));
+                $log[] = self::wrap('GA4', fn() => self::ga4($site, $from, $to, $from28));
                 // separate step: a missing key-event metric must not break the traffic sync
-                $log[] = self::wrap('Conversions', fn() => self::conversions($site, $src, $from, $to));
+                $log[] = self::wrap('Conversions', fn() => self::conversions($site, $from, $to));
             } else {
                 $log[] = [true, 'GA4: skipped (no property set for this site)'];
             }
         } else {
-            $log[] = [false, 'No data source configured. Go to Settings and add Google or Windsor.ai credentials.'];
+            $log[] = [false, 'No data source configured. Go to Settings and add the Google service account.'];
         }
 
         if (setting('dataforseo_login') !== '' && setting('dataforseo_password') !== '') {
@@ -68,54 +68,13 @@ class Sync
         return new GoogleApi((string)setting('google_sa_json'));
     }
 
-    private static function windsor(): WindsorApi
-    {
-        return new WindsorApi((string)setting('windsor_api_key'));
-    }
-
-    /** Aggregate rows by key: sums clicks/impressions, impression-weighted position. */
-    private static function aggregate(array $rows, string $key): array
-    {
-        $agg = [];
-        foreach ($rows as $r) {
-            $k = (string)($r[$key] ?? '');
-            if ($k === '') continue;
-            $c = (float)($r['clicks'] ?? 0);
-            $i = (float)($r['impressions'] ?? 0);
-            $p = (float)($r['position'] ?? 0);
-            if (!isset($agg[$k])) $agg[$k] = ['clicks' => 0, 'impressions' => 0, 'pos_w' => 0.0, 'pos_n' => 0];
-            $agg[$k]['clicks'] += $c;
-            $agg[$k]['impressions'] += $i;
-            $agg[$k]['pos_w'] += $p * max($i, 1);
-            $agg[$k]['pos_n'] += max($i, 1);
-        }
-        $out = [];
-        foreach ($agg as $k => $a) {
-            $out[] = [
-                $key => $k,
-                'clicks' => (int)$a['clicks'],
-                'impressions' => (int)$a['impressions'],
-                'ctr' => $a['impressions'] > 0 ? $a['clicks'] / $a['impressions'] : 0,
-                'position' => $a['pos_n'] > 0 ? $a['pos_w'] / $a['pos_n'] : 0,
-            ];
-        }
-        return $out;
-    }
-
-    private static function gsc(array $site, string $src, string $from, string $to, string $from28): string
+    private static function gsc(array $site, string $from, string $to, string $from28): string
     {
         $prop = $site['gsc_property'];
-        if ($src === 'google') {
-            $g = self::google();
-            $daily = $g->gscQuery($prop, $from, $to, ['date'], 1000);
-            $queries = $g->gscQuery($prop, $from28, $to, ['query'], 250);
-            $pages = $g->gscQuery($prop, $from28, $to, ['page'], 250);
-        } else {
-            $w = self::windsor();
-            $daily = self::aggregate($w->fetch('searchconsole', $prop, $from, $to, ['date', 'clicks', 'impressions', 'ctr', 'position']), 'date');
-            $queries = self::aggregate($w->fetch('searchconsole', $prop, $from28, $to, ['query', 'clicks', 'impressions', 'ctr', 'position']), 'query');
-            $pages = self::aggregate($w->fetch('searchconsole', $prop, $from28, $to, ['page', 'clicks', 'impressions', 'ctr', 'position']), 'page');
-        }
+        $g = self::google();
+        $daily = $g->gscQuery($prop, $from, $to, ['date'], 1000);
+        $queries = $g->gscQuery($prop, $from28, $to, ['query'], 250);
+        $pages = $g->gscQuery($prop, $from28, $to, ['page'], 250);
 
         $pdo = db();
         $st = $pdo->prepare('INSERT INTO metrics_daily (site_id, d, gsc_clicks, gsc_impressions, gsc_ctr, gsc_position)
@@ -143,36 +102,23 @@ class Sync
         return sprintf('%d days, %d queries, %d pages', count($daily), count($queries), count($pages));
     }
 
-    private static function ga4(array $site, string $src, string $from, string $to, string $from28): string
+    private static function ga4(array $site, string $from, string $to, string $from28): string
     {
         $prop = $site['ga4_property'];
         $byDate = [];
         $channels = [];
-        if ($src === 'google') {
-            $g = self::google();
-            $rows = $g->ga4Report($prop, $from, $to, ['date', 'sessionDefaultChannelGroup'], ['sessions']);
-            foreach ($rows as $r) {
-                $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
-                self::addGa($byDate, $d, $r['sessionDefaultChannelGroup'], (int)$r['sessions']);
-            }
-            foreach ($g->ga4Report($prop, $from, $to, ['date'], ['totalUsers']) as $r) {
-                $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
-                $byDate[$d]['users'] = (int)$r['totalUsers'];
-            }
-            foreach ($g->ga4Report($prop, $from28, $to, ['sessionDefaultChannelGroup'], ['sessions']) as $r) {
-                $channels[$r['sessionDefaultChannelGroup']] = (int)$r['sessions'];
-            }
-        } else {
-            $w = self::windsor();
-            $rows = $w->fetch('googleanalytics4', $prop, $from, $to, ['date', 'session_default_channel_group', 'sessions', 'totalusers']);
-            foreach ($rows as $r) {
-                $ch = (string)($r['session_default_channel_group'] ?? 'Unassigned');
-                self::addGa($byDate, $r['date'], $ch, (int)($r['sessions'] ?? 0));
-                $byDate[$r['date']]['users'] = ($byDate[$r['date']]['users'] ?? 0) + (int)($r['totalusers'] ?? 0);
-                if ($r['date'] >= $from28) {
-                    $channels[$ch] = ($channels[$ch] ?? 0) + (int)($r['sessions'] ?? 0);
-                }
-            }
+        $g = self::google();
+        $rows = $g->ga4Report($prop, $from, $to, ['date', 'sessionDefaultChannelGroup'], ['sessions']);
+        foreach ($rows as $r) {
+            $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
+            self::addGa($byDate, $d, $r['sessionDefaultChannelGroup'], (int)$r['sessions']);
+        }
+        foreach ($g->ga4Report($prop, $from, $to, ['date'], ['totalUsers']) as $r) {
+            $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
+            $byDate[$d]['users'] = (int)$r['totalUsers'];
+        }
+        foreach ($g->ga4Report($prop, $from28, $to, ['sessionDefaultChannelGroup'], ['sessions']) as $r) {
+            $channels[$r['sessionDefaultChannelGroup']] = (int)$r['sessions'];
         }
 
         $pdo = db();
@@ -231,12 +177,10 @@ class Sync
     }
 
     /** Position of each target keyword over the last 7 days, stored daily to build a history. */
-    private static function targetKeywords(array $site, string $src, string $to): string
+    private static function targetKeywords(array $site, string $to): string
     {
         $from7 = date('Y-m-d', strtotime("$to -6 days"));
-        $rows = $src === 'google'
-            ? self::google()->gscQuery($site['gsc_property'], $from7, $to, ['query'], 5000)
-            : self::aggregate(self::windsor()->fetch('searchconsole', $site['gsc_property'], $from7, $to, ['query', 'clicks', 'impressions', 'ctr', 'position']), 'query');
+        $rows = self::google()->gscQuery($site['gsc_property'], $from7, $to, ['query'], 5000);
         $byQuery = [];
         foreach ($rows as $r) $byQuery[mb_strtolower(trim($r['query']))] = $r;
         $ins = db()->prepare('REPLACE INTO keyword_ranks (site_id, keyword, d, position, clicks, impressions) VALUES (?,?,?,?,?,?)');
@@ -256,17 +200,11 @@ class Sync
     }
 
     /** GA4 key events (formerly "conversions") per day. */
-    private static function conversions(array $site, string $src, string $from, string $to): string
+    private static function conversions(array $site, string $from, string $to): string
     {
         $byDate = [];
-        if ($src === 'google') {
-            foreach (self::google()->ga4Report($site['ga4_property'], $from, $to, ['date'], ['keyEvents']) as $r) {
-                $byDate[substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2)] = (int)$r['keyEvents'];
-            }
-        } else {
-            foreach (self::windsor()->fetch('googleanalytics4', $site['ga4_property'], $from, $to, ['date', 'conversions']) as $r) {
-                $byDate[$r['date']] = ($byDate[$r['date']] ?? 0) + (int)($r['conversions'] ?? 0);
-            }
+        foreach (self::google()->ga4Report($site['ga4_property'], $from, $to, ['date'], ['keyEvents']) as $r) {
+            $byDate[substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2)] = (int)$r['keyEvents'];
         }
         $st = db()->prepare('INSERT INTO metrics_daily (site_id, d, ga_conversions) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ga_conversions = VALUES(ga_conversions)');
         foreach ($byDate as $d => $n) $st->execute([$site['id'], $d, $n]);

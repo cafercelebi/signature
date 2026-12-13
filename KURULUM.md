@@ -44,9 +44,9 @@ cPanel → **SSL/TLS Status** → subdomain için **Run AutoSSL**. Sonra isterse
 içindeki "Force HTTPS" satırlarının başındaki `#` işaretlerini kaldırın.
 
 ## 6. Veri kaynağını bağlayın (Settings & APIs)
-Admin olarak giriş yapın → sol menü **Settings & APIs**. İki seçenek var:
+Admin olarak giriş yapın → sol menü **Settings & APIs**.
 
-### Seçenek A – Google API (ücretsiz, önerilen)
+### Google API (ücretsiz)
 1. https://console.cloud.google.com → yeni proje oluşturun (örn. "Signature CRM").
 2. **APIs & Services → Library**: **Google Search Console API** ve **Google Analytics Data API**'yi **Enable** edin.
 3. **IAM & Admin → Service Accounts → Create service account** (rol vermeniz gerekmez).
@@ -58,10 +58,6 @@ Admin olarak giriş yapın → sol menü **Settings & APIs**. İki seçenek var:
    - **GA4** → Admin → **Property access management → +** → rol: *Viewer*
    olarak ekleyin.
 7. **Run connection test** butonuyla bağlantıyı test edin.
-
-### Seçenek B – Windsor.ai
-Windsor.ai hesabınızda Search Console ve GA4 zaten bağlıysa: Windsor.ai → Settings → **API key**'i kopyalayın,
-CRM'de "Windsor.ai" seçip anahtarı yapıştırın → Save → Run connection test.
 
 ### İsteğe bağlı – DataForSEO
 Sıralanan anahtar kelime sayısı, domain rank, backlink sayısı için DataForSEO API login/şifresini girin

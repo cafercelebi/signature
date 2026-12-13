@@ -59,7 +59,7 @@ function client_ip(): string
 
 /* ---------- Settings (secrets encrypted with APP_KEY) ---------- */
 
-const SECRET_SETTINGS = ['google_sa_json', 'windsor_api_key', 'dataforseo_password', 'cron_token', 'psi_api_key'];
+const SECRET_SETTINGS = ['google_sa_json', 'dataforseo_password', 'cron_token', 'psi_api_key'];
 
 function encrypt_secret(string $plain): string
 {
@@ -217,7 +217,12 @@ function url_for(string $page, array $params = []): string
 
 function migrate(): void
 {
-    if ((int)setting('schema_version', '1') >= 2) {
+    $v = (int)setting('schema_version', '1');
+    if ($v >= 3) {
+        return;
+    }
+    if ($v === 2) {
+        migrate_windsor_cleanup();
         return;
     }
     $pdo = db();
@@ -246,4 +251,12 @@ function migrate(): void
         }
     }
     set_setting('schema_version', '2');
+    migrate_windsor_cleanup();
+}
+
+function migrate_windsor_cleanup(): void
+{
+    db()->exec("DELETE FROM settings WHERE k = 'windsor_api_key'");
+    db()->exec("UPDATE settings SET v = 'google' WHERE k = 'data_source' AND v = 'windsor'");
+    set_setting('schema_version', '3');
 }

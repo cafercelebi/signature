@@ -31,7 +31,6 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/auth.php';
 require_once APP_ROOT . '/lib/Http.php';
 require_once APP_ROOT . '/lib/GoogleApi.php';
-require_once APP_ROOT . '/lib/WindsorApi.php';
 require_once APP_ROOT . '/lib/DataForSeoApi.php';
 require_once APP_ROOT . '/lib/Sync.php';
 require_once APP_ROOT . '/lib/Crawler.php';

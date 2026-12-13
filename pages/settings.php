@@ -7,7 +7,7 @@ if (is_post()) {
     csrf_check();
     $action = (string)($_POST['action'] ?? 'save');
     if ($action === 'save') {
-        $src = in_array($_POST['data_source'] ?? '', ['none', 'google', 'windsor'], true) ? $_POST['data_source'] : 'none';
+        $src = in_array($_POST['data_source'] ?? '', ['none', 'google'], true) ? $_POST['data_source'] : 'none';
         set_setting('data_source', $src);
         $sa = trim((string)($_POST['google_sa_json'] ?? ''));
         if ($sa !== '') {
@@ -19,9 +19,6 @@ if (is_post()) {
             }
         }
         if (!empty($_POST['clear_google'])) set_setting('google_sa_json', '');
-        $wk = trim((string)($_POST['windsor_api_key'] ?? ''));
-        if ($wk !== '') set_setting('windsor_api_key', $wk);
-        if (!empty($_POST['clear_windsor'])) set_setting('windsor_api_key', '');
         set_setting('dataforseo_login', trim((string)($_POST['dataforseo_login'] ?? '')));
         $dp = (string)($_POST['dataforseo_password'] ?? '');
         if ($dp !== '') set_setting('dataforseo_password', $dp);
@@ -54,10 +51,6 @@ if (is_post()) {
                 $g = new GoogleApi((string)setting('google_sa_json'));
                 if ($site['gsc_property']) { $r = $g->gscQuery($site['gsc_property'], $from, $to, ['date']); $testResult[] = [true, 'Search Console OK – ' . count($r) . ' days returned for ' . $site['gsc_property']]; }
                 if ($site['ga4_property']) { $r = $g->ga4Report($site['ga4_property'], $from, $to, ['date'], ['sessions']); $testResult[] = [true, 'GA4 OK – ' . count($r) . ' days returned for property ' . $site['ga4_property']]; }
-            } elseif ($src === 'windsor') {
-                $w = new WindsorApi((string)setting('windsor_api_key'));
-                if ($site['gsc_property']) { $r = $w->fetch('searchconsole', $site['gsc_property'], $from, $to, ['date', 'clicks']); $testResult[] = [count($r) > 0, 'Windsor Search Console – ' . count($r) . ' rows for ' . $site['gsc_property']]; }
-                if ($site['ga4_property']) { $r = $w->fetch('googleanalytics4', $site['ga4_property'], $from, $to, ['date', 'sessions']); $testResult[] = [count($r) > 0, 'Windsor GA4 – ' . count($r) . ' rows for ' . $site['ga4_property']]; }
             } else {
                 $testResult[] = [false, 'No traffic data source selected.'];
             }
@@ -84,7 +77,6 @@ $saEmail = '';
 if (setting('google_sa_json') !== '') {
     try { $saEmail = (new GoogleApi((string)setting('google_sa_json')))->clientEmail(); } catch (Throwable $ex) { $saEmail = '(invalid key)'; }
 }
-$hasWindsor = setting('windsor_api_key') !== '';
 $hasDfs = setting('dataforseo_password') !== '';
 $phpBin = PHP_BINDIR . '/php';
 $cronPath = APP_ROOT . '/cron/run.php';
@@ -104,7 +96,6 @@ layout_start('Settings & APIs', 'settings');
     <div class="card-h"><div><h3>Traffic data source</h3><div class="sub">Where Search Console and GA4 data come from</div></div></div>
     <div class="card-b">
       <label class="check" style="margin-bottom:8px"><input type="radio" name="data_source" value="google" <?= $src === 'google' ? 'checked' : '' ?>> <b>Google APIs directly</b> (free, service account)</label>
-      <label class="check" style="margin-bottom:8px"><input type="radio" name="data_source" value="windsor" <?= $src === 'windsor' ? 'checked' : '' ?>> <b>Windsor.ai</b> (API key)</label>
       <label class="check"><input type="radio" name="data_source" value="none" <?= $src === 'none' ? 'checked' : '' ?>> None (only site-change monitoring)</label>
     </div>
     <div class="card-h" style="border-top:1px solid var(--line)"><h3>Google service account</h3>
@@ -115,13 +106,6 @@ layout_start('Settings & APIs', 'settings');
       <textarea name="google_sa_json" placeholder='Paste the full JSON key file content here ({"type": "service_account", ...})'></textarea>
       <div class="hint">Leave empty to keep the saved key. Google Cloud → IAM → Service accounts → Keys → Add key → JSON. Enable “Google Search Console API” and “Google Analytics Data API”.</div>
       <?php if ($saEmail): ?><label class="check" style="margin-top:8px"><input type="checkbox" name="clear_google" value="1"> Remove saved key</label><?php endif; ?>
-    </div>
-    <div class="card-h" style="border-top:1px solid var(--line)"><h3>Windsor.ai</h3><?= $hasWindsor ? '<span class="badge b-ok">saved</span>' : '<span class="badge b-muted">not set</span>' ?></div>
-    <div class="card-b">
-      <label class="lbl">API key</label>
-      <input type="password" name="windsor_api_key" placeholder="<?= $hasWindsor ? '•••••••• (saved – leave empty to keep)' : 'Paste your Windsor.ai API key' ?>">
-      <div class="hint">Windsor.ai → Settings → API key. Search Console and GA4 must be connected in your Windsor account.</div>
-      <?php if ($hasWindsor): ?><label class="check" style="margin-top:8px"><input type="checkbox" name="clear_windsor" value="1"> Remove saved key</label><?php endif; ?>
     </div>
   </div>
 
