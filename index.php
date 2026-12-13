@@ -12,6 +12,7 @@ $routes = [
     'crawls'    => ['pages/crawls.php', false],
     'profile'   => ['pages/profile.php', false],
     'worklog'   => ['pages/worklog.php', false],
+    'aeo'       => ['pages/aeo.php', false],
     'sites'     => ['pages/sites.php', true],
     'site_edit' => ['pages/site_edit.php', true],
     'users'     => ['pages/users.php', true],

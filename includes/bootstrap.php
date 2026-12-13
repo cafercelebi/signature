@@ -35,6 +35,7 @@ require_once APP_ROOT . '/lib/WindsorApi.php';
 require_once APP_ROOT . '/lib/DataForSeoApi.php';
 require_once APP_ROOT . '/lib/Sync.php';
 require_once APP_ROOT . '/lib/Crawler.php';
+require_once APP_ROOT . '/lib/AiVisibility.php';
 
 function cfg(string $key, $default = null)
 {

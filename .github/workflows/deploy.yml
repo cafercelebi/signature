@@ -35,3 +35,4 @@ jobs:
             storage/**
             .well-known/**
             .ftpquota
+            tests/**

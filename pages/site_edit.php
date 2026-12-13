@@ -17,7 +17,8 @@ if (is_post()) {
         'name' => trim((string)($_POST['name'] ?? '')),
         'base_url' => rtrim(trim((string)($_POST['base_url'] ?? '')), '/'),
         'sitemap_url' => trim((string)($_POST['sitemap_url'] ?? '')),
-        'gsc_property' => trim((string)($_POST['gsc_property'] ?? '')),
+        // The form sends URL-prefix properties without "https://" because the host's ModSecurity blocks it (406).
+        'gsc_property' => preg_replace('#^(?!sc-domain:|https?://)(?=.)#', 'https://', trim((string)($_POST['gsc_property'] ?? ''))),
         'ga4_property' => preg_replace('/\D/', '', (string)($_POST['ga4_property'] ?? '')),
         'key_pages' => trim((string)($_POST['key_pages'] ?? '')),
         'color' => preg_match('/^#[0-9a-f]{6}$/i', (string)($_POST['color'] ?? '')) ? $_POST['color'] : '#6d4aff',
@@ -55,8 +56,8 @@ layout_start($id ? 'Edit website' : 'Add website', 'sites');
     <div><label class="lbl">Sitemap URL (optional)</label><input type="url" name="sitemap_url" value="<?= e($site['sitemap_url']) ?>" placeholder="https://example.com/sitemap.xml">
       <div class="hint">Leave empty to read it from robots.txt or /sitemap.xml automatically.</div></div>
     <div><label class="lbl">Colour</label><input type="color" name="color" value="<?= e($site['color']) ?>" style="height:42px;width:80px;padding:4px"></div>
-    <div><label class="lbl">Search Console property</label><input type="text" name="gsc_property" value="<?= e($site['gsc_property']) ?>" placeholder="sc-domain:example.com.au">
-      <div class="hint">Domain property: <code>sc-domain:example.com.au</code> · URL-prefix property: <code>https://www.example.com.au/</code></div></div>
+    <div><label class="lbl">Search Console property</label><input type="text" name="gsc_property" value="<?= e(preg_replace('#^https://#', '', $site['gsc_property'])) ?>" placeholder="sc-domain:example.com.au">
+      <div class="hint">Domain property: <code>sc-domain:example.com.au</code> · URL-prefix property: <code>www.example.com.au/</code> (https:// is added automatically)</div></div>
     <div><label class="lbl">GA4 property ID</label><input type="text" name="ga4_property" value="<?= e($site['ga4_property']) ?>" placeholder="371277676">
       <div class="hint">Numbers only. GA4 → Admin → Property details → Property ID.</div></div>
     <div class="full"><label class="lbl">Key pages to monitor (one per line)</label>
