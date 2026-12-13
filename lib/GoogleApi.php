@@ -74,14 +74,17 @@ class GoogleApi
     /** Search Console search analytics query. */
     public function gscQuery(string $property, string $from, string $to, array $dimensions, int $rowLimit = 1000): array
     {
-        $url = 'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode($property) . '/searchAnalytics/query';
-        $j = $this->post($url, [
-            'startDate' => $from,
-            'endDate' => $to,
-            'dimensions' => $dimensions,
-            'rowLimit' => $rowLimit,
-            'dataState' => 'all',
-        ], 'https://www.googleapis.com/auth/webmasters.readonly');
+        $site = 'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode($property);
+        $body = ['startDate' => $from, 'endDate' => $to, 'dimensions' => $dimensions, 'rowLimit' => $rowLimit, 'dataState' => 'all'];
+        try {
+            $j = $this->post("$site/searchAnalytics/query", $body, 'https://www.googleapis.com/auth/webmasters.readonly');
+        } catch (RuntimeException $ex) {
+            if (strpos($ex->getMessage(), '(403)') === false) throw $ex;
+            // Not in the service account's site list yet: add it once (works when the domain is already verified), then retry.
+            $r = Http::request('PUT', $site, ['Authorization: Bearer ' . $this->token('https://www.googleapis.com/auth/webmasters'), 'Content-Length: 0'], '');
+            if ($r['status'] >= 300) throw $ex;
+            $j = $this->post("$site/searchAnalytics/query", $body, 'https://www.googleapis.com/auth/webmasters.readonly');
+        }
         $rows = [];
         foreach ($j['rows'] ?? [] as $row) {
             $r = ['clicks' => (int)$row['clicks'], 'impressions' => (int)$row['impressions'],
