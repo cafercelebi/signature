@@ -21,6 +21,10 @@ $html = '<script type="application/ld+json">{"@context":"https://schema.org","@g
 $t = AiVisibility::schemaTypes($html);
 sort($t);
 assert($t === ['FAQPage', 'LocalBusiness', 'Question', 'TaxiService']);
+require APP_ROOT . '/lib/DataForSeoApi.php';
+foreach (['competitor.com.au/' => 'competitor.com.au', 'www.Comp.com.au' => 'comp.com.au', 'https://www.x.com/a' => 'x.com', 'https://signaturechauffeurs.com.au' => 'signaturechauffeurs.com.au'] as $in => $want) {
+    assert(DataForSeoApi::domainOf($in) === $want, "$in => " . DataForSeoApi::domainOf($in));
+}
 echo "unit ok\n";
 
 if (!empty($argv[1])) {

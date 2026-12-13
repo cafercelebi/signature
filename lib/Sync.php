@@ -26,11 +26,16 @@ class Sync
         if ($src === 'google' || $src === 'windsor') {
             if ($site['gsc_property'] !== '') {
                 $log[] = self::wrap('Search Console', fn() => self::gsc($site, $src, $from, $to, $from28));
+                if (trim((string)($site['target_keywords'] ?? '')) !== '') {
+                    $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $src, $to));
+                }
             } else {
                 $log[] = [true, 'Search Console: skipped (no property set for this site)'];
             }
             if ($site['ga4_property'] !== '') {
                 $log[] = self::wrap('GA4', fn() => self::ga4($site, $src, $from, $to, $from28));
+                // separate step: a missing key-event metric must not break the traffic sync
+                $log[] = self::wrap('Conversions', fn() => self::conversions($site, $src, $from, $to));
             } else {
                 $log[] = [true, 'GA4: skipped (no property set for this site)'];
             }
@@ -203,6 +208,68 @@ class Sync
             top3=VALUES(top3), top10=VALUES(top10), domain_rank=VALUES(domain_rank), backlinks=VALUES(backlinks), ref_domains=VALUES(ref_domains)')
             ->execute([$site['id'], date('Y-m-d'), $o['organic_keywords'], $o['organic_traffic_est'], $o['top3'], $o['top10'],
                 $o['domain_rank'], $o['backlinks'], $o['ref_domains']]);
-        return sprintf('%s keywords, rank %s', $o['organic_keywords'] ?? '–', $o['domain_rank'] ?? '–');
+        $msg = sprintf('%s keywords, rank %s', $o['organic_keywords'] ?? '–', $o['domain_rank'] ?? '–');
+        return $msg . self::competitors($site, $api, $loc ?: 2036);
+    }
+
+    /** Weekly DataForSEO overview of each competitor domain (weekly to save API credit). */
+    private static function competitors(array $site, DataForSeoApi $api, int $loc): string
+    {
+        $domains = array_slice(array_unique(array_filter(array_map(
+            fn($l) => DataForSeoApi::domainOf(trim($l)), preg_split('/[\s,]+/', (string)($site['competitors'] ?? ''))))), 0, 5);
+        if (!$domains) return '';
+        $st = db()->prepare('SELECT MAX(d) FROM competitor_snapshots WHERE site_id = ?');
+        $st->execute([$site['id']]);
+        $last = $st->fetchColumn();
+        if ($last && $last > date('Y-m-d', strtotime('-7 days'))) return '; competitors: up to date';
+        $ins = db()->prepare('REPLACE INTO competitor_snapshots (site_id, domain, d, organic_keywords, organic_traffic_est, top10, domain_rank, backlinks) VALUES (?,?,?,?,?,?,?,?)');
+        foreach ($domains as $dom) {
+            $o = $api->overview($dom, $loc);
+            $ins->execute([$site['id'], $dom, date('Y-m-d'), $o['organic_keywords'], $o['organic_traffic_est'], $o['top10'], $o['domain_rank'], $o['backlinks']]);
+        }
+        return '; ' . count($domains) . ' competitor(s) updated';
+    }
+
+    /** Position of each target keyword over the last 7 days, stored daily to build a history. */
+    private static function targetKeywords(array $site, string $src, string $to): string
+    {
+        $from7 = date('Y-m-d', strtotime("$to -6 days"));
+        $rows = $src === 'google'
+            ? self::google()->gscQuery($site['gsc_property'], $from7, $to, ['query'], 5000)
+            : self::aggregate(self::windsor()->fetch('searchconsole', $site['gsc_property'], $from7, $to, ['query', 'clicks', 'impressions', 'ctr', 'position']), 'query');
+        $byQuery = [];
+        foreach ($rows as $r) $byQuery[mb_strtolower(trim($r['query']))] = $r;
+        $ins = db()->prepare('REPLACE INTO keyword_ranks (site_id, keyword, d, position, clicks, impressions) VALUES (?,?,?,?,?,?)');
+        $found = 0;
+        foreach (self::keywordList($site) as $kw) {
+            $r = $byQuery[$kw] ?? null;
+            $found += $r ? 1 : 0;
+            $ins->execute([$site['id'], $kw, $to, $r ? round($r['position'], 2) : null, $r['clicks'] ?? 0, $r['impressions'] ?? 0]);
+        }
+        return "$found of " . count(self::keywordList($site)) . ' ranking';
+    }
+
+    public static function keywordList(array $site): array
+    {
+        $kws = array_map(fn($l) => mb_strtolower(trim($l)), preg_split('/\R/', (string)($site['target_keywords'] ?? '')));
+        return array_slice(array_values(array_unique(array_filter($kws, fn($k) => $k !== ''))), 0, 50);
+    }
+
+    /** GA4 key events (formerly "conversions") per day. */
+    private static function conversions(array $site, string $src, string $from, string $to): string
+    {
+        $byDate = [];
+        if ($src === 'google') {
+            foreach (self::google()->ga4Report($site['ga4_property'], $from, $to, ['date'], ['keyEvents']) as $r) {
+                $byDate[substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2)] = (int)$r['keyEvents'];
+            }
+        } else {
+            foreach (self::windsor()->fetch('googleanalytics4', $site['ga4_property'], $from, $to, ['date', 'conversions']) as $r) {
+                $byDate[$r['date']] = ($byDate[$r['date']] ?? 0) + (int)($r['conversions'] ?? 0);
+            }
+        }
+        $st = db()->prepare('INSERT INTO metrics_daily (site_id, d, ga_conversions) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ga_conversions = VALUES(ga_conversions)');
+        foreach ($byDate as $d => $n) $st->execute([$site['id'], $d, $n]);
+        return array_sum($byDate) . ' key events in ' . count($byDate) . ' days';
     }
 }

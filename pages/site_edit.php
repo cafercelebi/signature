@@ -4,7 +4,7 @@ if (!defined('APP_ROOT')) { exit; }
 
 $id = (int)($_GET['id'] ?? 0);
 $site = ['id' => 0, 'name' => '', 'base_url' => 'https://', 'sitemap_url' => '', 'gsc_property' => '', 'ga4_property' => '',
-    'key_pages' => '', 'color' => '#6d4aff', 'active' => 1, 'crawl_enabled' => 1];
+    'key_pages' => '', 'target_keywords' => '', 'competitors' => '', 'color' => '#6d4aff', 'active' => 1, 'crawl_enabled' => 1];
 if ($id) {
     $st = db()->prepare('SELECT * FROM sites WHERE id = ?');
     $st->execute([$id]);
@@ -21,6 +21,9 @@ if (is_post()) {
         'gsc_property' => preg_replace('#^(?!sc-domain:|https?://)(?=.)#', 'https://', trim((string)($_POST['gsc_property'] ?? ''))),
         'ga4_property' => preg_replace('/\D/', '', (string)($_POST['ga4_property'] ?? '')),
         'key_pages' => trim((string)($_POST['key_pages'] ?? '')),
+        'target_keywords' => trim((string)($_POST['target_keywords'] ?? '')),
+        // domains only: the host's ModSecurity rejects "https://" in most form fields
+        'competitors' => trim(preg_replace('#https?://#i', '', (string)($_POST['competitors'] ?? ''))),
         'color' => preg_match('/^#[0-9a-f]{6}$/i', (string)($_POST['color'] ?? '')) ? $_POST['color'] : '#6d4aff',
         'active' => isset($_POST['active']) ? 1 : 0,
         'crawl_enabled' => isset($_POST['crawl_enabled']) ? 1 : 0,
@@ -30,11 +33,11 @@ if (is_post()) {
     if ($in['sitemap_url'] !== '' && !filter_var($in['sitemap_url'], FILTER_VALIDATE_URL)) $errors[] = 'Sitemap URL is not valid.';
     if (!$errors) {
         if ($id) {
-            db()->prepare('UPDATE sites SET name=?, base_url=?, sitemap_url=?, gsc_property=?, ga4_property=?, key_pages=?, color=?, active=?, crawl_enabled=? WHERE id=?')
+            db()->prepare('UPDATE sites SET name=?, base_url=?, sitemap_url=?, gsc_property=?, ga4_property=?, key_pages=?, target_keywords=?, competitors=?, color=?, active=?, crawl_enabled=? WHERE id=?')
                 ->execute([...array_values($in), $id]);
             log_activity('site_update', $in['name']);
         } else {
-            db()->prepare('INSERT INTO sites (name, base_url, sitemap_url, gsc_property, ga4_property, key_pages, color, active, crawl_enabled) VALUES (?,?,?,?,?,?,?,?,?)')
+            db()->prepare('INSERT INTO sites (name, base_url, sitemap_url, gsc_property, ga4_property, key_pages, target_keywords, competitors, color, active, crawl_enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute(array_values($in));
             log_activity('site_create', $in['name']);
         }
@@ -63,6 +66,12 @@ layout_start($id ? 'Edit website' : 'Add website', 'sites');
     <div class="full"><label class="lbl">Key pages to monitor (one per line)</label>
       <textarea name="key_pages" placeholder="/&#10;/airport-transfers/&#10;/wedding-cars/&#10;/contact-us/"><?= e($site['key_pages']) ?></textarea>
       <div class="hint">The homepage is always included. The crawler compares title, meta description, H1, canonical, robots, HTTP status and text content of these pages every day. Up to 200 pages.</div></div>
+    <div><label class="lbl">Target keywords (one per line, max 50)</label>
+      <textarea name="target_keywords" placeholder="chauffeur service melbourne&#10;airport transfers melbourne&#10;wedding car hire melbourne"><?= e($site['target_keywords'] ?? '') ?></textarea>
+      <div class="hint">Daily Google position from Search Console (7-day average). Shown under Keywords &amp; Pages → Target keywords.</div></div>
+    <div><label class="lbl">Competitors (domains, one per line, max 5)</label>
+      <textarea name="competitors" placeholder="competitor1.com.au&#10;competitor2.com.au"><?= e($site['competitors'] ?? '') ?></textarea>
+      <div class="hint">Needs DataForSEO. Updated once a week (about $0.03 per competitor).</div></div>
     <div class="full actions">
       <label class="check"><input type="checkbox" name="active" <?= $site['active'] ? 'checked' : '' ?>> Active (shown in dashboard and synced)</label>
       <label class="check" style="margin-left:20px"><input type="checkbox" name="crawl_enabled" <?= $site['crawl_enabled'] ? 'checked' : '' ?>> Daily change crawl enabled</label>

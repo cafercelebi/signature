@@ -29,6 +29,7 @@ if ($what === 'sync') {
 }
 if ($what === 'crawl') {
     $r = Crawler::run($site);
+    foreach (Health::run($site) as $a) flash('error', 'Health: ' . $a);
     if ($r['status'] === 'error') {
         flash('error', 'Crawl failed: ' . implode(' ', $r['messages']));
     } else {

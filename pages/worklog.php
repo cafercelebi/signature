@@ -2,17 +2,6 @@
 declare(strict_types=1);
 if (!defined('APP_ROOT')) { exit; }
 
-// Existing installs never re-run schema.sql, so make sure the table exists.
-db()->exec("CREATE TABLE IF NOT EXISTS work_log (
-  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id INT UNSIGNED NOT NULL,
-  site_id INT UNSIGNED NULL,
-  work_date DATE NOT NULL,
-  note TEXT NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY (work_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
 $sites = visible_sites();
 $siteIds = array_map(fn($s) => (int)$s['id'], $sites);
 $admin = is_admin();

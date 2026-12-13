@@ -27,6 +27,9 @@ if (is_post()) {
         if ($dp !== '') set_setting('dataforseo_password', $dp);
         if (!empty($_POST['clear_dfs'])) { set_setting('dataforseo_password', ''); set_setting('dataforseo_login', ''); }
         set_setting('dataforseo_location', (string)(int)($_POST['dataforseo_location'] ?? 2036));
+        $pk = trim((string)($_POST['psi_api_key'] ?? ''));
+        if ($pk !== '') set_setting('psi_api_key', $pk);
+        if (!empty($_POST['clear_psi'])) set_setting('psi_api_key', '');
         set_setting('report_emails', trim((string)($_POST['report_emails'] ?? '')));
         set_setting('report_enabled', isset($_POST['report_enabled']) ? '1' : '0');
         set_setting('report_from', trim((string)($_POST['report_from'] ?? '')));
@@ -132,8 +135,16 @@ layout_start('Settings & APIs', 'settings');
         <?php if ($hasDfs): ?><div style="align-self:end"><label class="check"><input type="checkbox" name="clear_dfs" value="1"> Remove credentials</label></div><?php endif; ?>
       </div>
     </div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-h"><div><h3>Google PageSpeed (optional)</h3><div class="sub">Mobile speed score in the daily health check</div></div><?= setting('psi_api_key') !== '' ? '<span class="badge b-ok">saved</span>' : '<span class="badge b-muted">not set</span>' ?></div>
+      <div class="card-b form-grid">
+        <div class="full"><label class="lbl">API key</label><input type="password" name="psi_api_key" placeholder="<?= setting('psi_api_key') !== '' ? '•••••••• (saved)' : 'AIza…' ?>">
+          <div class="hint">Free. Google Cloud Console → APIs &amp; Services → enable “PageSpeed Insights API” → Credentials → API key. Works without a key but Google often rate-limits it.</div>
+          <?php if (setting('psi_api_key') !== ''): ?><label class="check" style="margin-top:8px"><input type="checkbox" name="clear_psi" value="1"> Remove saved key</label><?php endif; ?></div>
+      </div>
+    </div>
     <div class="card">
-      <div class="card-h"><div><h3>Daily email report</h3><div class="sub">Sent after the daily crawl when changes are found</div></div></div>
+      <div class="card-h"><div><h3>Daily email report</h3><div class="sub">Sent after the daily crawl when there are changes, health alerts or new work log entries</div></div></div>
       <div class="card-b form-grid">
         <div class="full"><label class="check"><input type="checkbox" name="report_enabled" <?= setting('report_enabled') === '1' ? 'checked' : '' ?>> Send daily change report by email</label></div>
         <div class="full"><label class="lbl">Recipients</label><input type="text" name="report_emails" value="<?= e(setting('report_emails')) ?>" placeholder="seo@example.com, manager@example.com"><div class="hint">Comma separated.</div></div>

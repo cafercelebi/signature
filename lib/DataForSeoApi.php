@@ -33,7 +33,7 @@ class DataForSeoApi
 
     public static function domainOf(string $url): string
     {
-        $h = parse_url($url, PHP_URL_HOST) ?: $url;
+        $h = parse_url(preg_match('#^[a-z]+://#i', $url) ? $url : "http://$url", PHP_URL_HOST) ?: $url;
         return preg_replace('/^www\./i', '', strtolower($h));
     }
 

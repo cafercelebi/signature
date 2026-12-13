@@ -11,7 +11,18 @@ if (!$site) {
     return;
 }
 $sid = (int)$site['id'];
-$tab = ($_GET['tab'] ?? 'queries') === 'pages' ? 'pages' : 'queries';
+$tab = in_array($_GET['tab'] ?? '', ['pages', 'targets', 'competitors'], true) ? $_GET['tab'] : 'queries';
+$tabs = function () use ($tab, $sid) {
+    echo '<div class="seg">';
+    foreach (['queries' => 'Search queries', 'pages' => 'Landing pages', 'targets' => 'Target keywords', 'competitors' => 'Competitors'] as $k => $label) {
+        echo '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . e(url_for('keywords', ['site' => $sid, 'tab' => $k])) . '">' . e($label) . '</a>';
+    }
+    echo '</div>';
+};
+if ($tab === 'targets' || $tab === 'competitors') {
+    require __DIR__ . '/keywords_tracking.php';
+    return;
+}
 $qText = trim((string)($_GET['q'] ?? ''));
 $sortable = ['clicks', 'impressions', 'ctr', 'position'];
 $sort = in_array($_GET['sort'] ?? '', $sortable, true) ? $_GET['sort'] : 'clicks';
@@ -57,10 +68,7 @@ layout_start('Keywords & Pages', 'keywords', $sites, $site);
   <div class="card-b">
     <form class="toolbar" method="get" style="margin:0">
       <input type="hidden" name="p" value="keywords"><input type="hidden" name="site" value="<?= $sid ?>"><input type="hidden" name="tab" value="<?= e($tab) ?>">
-      <div class="seg">
-        <a class="<?= $tab === 'queries' ? 'on' : '' ?>" href="<?= e(url_for('keywords', ['site' => $sid, 'tab' => 'queries'])) ?>">Search queries</a>
-        <a class="<?= $tab === 'pages' ? 'on' : '' ?>" href="<?= e(url_for('keywords', ['site' => $sid, 'tab' => 'pages'])) ?>">Landing pages</a>
-      </div>
+      <?php $tabs(); ?>
       <input type="text" name="q" value="<?= e($qText) ?>" placeholder="Filter <?= $tab ?>…" style="width:240px">
       <select name="sort" class="compact" onchange="this.form.submit()">
         <?php foreach ($sortable as $s): ?><option value="<?= $s ?>" <?= $s === $sort ? 'selected' : '' ?>>Sort by <?= $s === 'ctr' ? 'CTR' : $s ?></option><?php endforeach; ?>

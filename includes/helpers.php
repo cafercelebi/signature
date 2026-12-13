@@ -59,7 +59,7 @@ function client_ip(): string
 
 /* ---------- Settings (secrets encrypted with APP_KEY) ---------- */
 
-const SECRET_SETTINGS = ['google_sa_json', 'windsor_api_key', 'dataforseo_password', 'cron_token'];
+const SECRET_SETTINGS = ['google_sa_json', 'windsor_api_key', 'dataforseo_password', 'cron_token', 'psi_api_key'];
 
 function encrypt_secret(string $plain): string
 {
@@ -211,4 +211,39 @@ function url_for(string $page, array $params = []): string
 {
     $params = array_merge(['p' => $page], $params);
     return 'index.php?' . http_build_query($params);
+}
+
+/* ---------- Schema upgrades for existing installs (schema.sql only runs on install) ---------- */
+
+function migrate(): void
+{
+    if ((int)setting('schema_version', '1') >= 2) {
+        return;
+    }
+    $pdo = db();
+    $sql = [
+        "ALTER TABLE sites ADD COLUMN target_keywords TEXT NULL",
+        "ALTER TABLE sites ADD COLUMN competitors TEXT NULL",
+        "ALTER TABLE metrics_daily ADD COLUMN ga_conversions INT NULL",
+        "CREATE TABLE IF NOT EXISTS work_log (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL,
+          site_id INT UNSIGNED NULL, work_date DATE NOT NULL, note TEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          KEY (work_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS keyword_ranks (site_id INT UNSIGNED NOT NULL, keyword VARCHAR(190) NOT NULL, d DATE NOT NULL,
+          position DECIMAL(8,2) NULL, clicks INT NOT NULL DEFAULT 0, impressions INT NOT NULL DEFAULT 0,
+          PRIMARY KEY (site_id, keyword, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS site_health (site_id INT UNSIGNED NOT NULL, d DATE NOT NULL, http_status INT NOT NULL DEFAULT 0,
+          ssl_days INT NULL, ai_blocked VARCHAR(255) NOT NULL DEFAULT '', psi_score INT NULL, lcp_ms INT NULL, cls DECIMAL(6,3) NULL,
+          checked_at DATETIME NOT NULL, PRIMARY KEY (site_id, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS competitor_snapshots (site_id INT UNSIGNED NOT NULL, domain VARCHAR(190) NOT NULL, d DATE NOT NULL,
+          organic_keywords INT NULL, organic_traffic_est INT NULL, top10 INT NULL, domain_rank INT NULL, backlinks INT NULL,
+          PRIMARY KEY (site_id, domain, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    ];
+    foreach ($sql as $q) {
+        try {
+            $pdo->exec($q);
+        } catch (PDOException $ex) {
+            if ((int)($ex->errorInfo[1] ?? 0) !== 1060) throw $ex; // 1060 = column already exists
+        }
+    }
+    set_setting('schema_version', '2');
 }

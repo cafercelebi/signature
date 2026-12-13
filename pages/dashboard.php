@@ -23,7 +23,7 @@ $pStart = date('Y-m-d', strtotime("$pEnd -" . ($range - 1) . ' days'));
 
 $sumSql = 'SELECT SUM(gsc_clicks) clicks, SUM(gsc_impressions) impr,
     SUM(gsc_position * gsc_impressions) / NULLIF(SUM(gsc_impressions),0) pos,
-    SUM(ga_sessions) sessions, SUM(ga_organic) organic, SUM(ga_users) users, COUNT(*) n
+    SUM(ga_sessions) sessions, SUM(ga_organic) organic, SUM(ga_users) users, SUM(ga_conversions) conv, COUNT(*) n
     FROM metrics_daily WHERE site_id = ? AND d BETWEEN ? AND ?';
 $q = db()->prepare($sumSql);
 $q->execute([$sid, $start, $end]);
@@ -78,6 +78,13 @@ $c7->execute([$sid]);
 $sev = ['info' => 0, 'warning' => 0, 'critical' => 0];
 foreach ($c7 as $r) $sev[$r['severity']] = (int)$r['n'];
 
+$hs = db()->prepare('SELECT * FROM site_health WHERE site_id = ? ORDER BY d DESC LIMIT 1');
+$hs->execute([$sid]);
+$health = $hs->fetch();
+$up = db()->prepare('SELECT AVG(http_status BETWEEN 200 AND 399) * 100 FROM site_health WHERE site_id = ? AND d > (CURDATE() - INTERVAL 30 DAY)');
+$up->execute([$sid]);
+$uptime = $up->fetchColumn();
+
 $lastSync = setting('last_sync_' . $sid, '');
 $hasData = (int)($cur['n'] ?? 0) > 0;
 ?>
@@ -123,6 +130,25 @@ $hasData = (int)($cur['n'] ?? 0) > 0;
     <div class="value"><?= fmt_num($cur['organic']) ?></div><div class="foot"><?= fmt_delta($f($cur['organic']), $f($prev['organic'])) ?> vs prev.</div></div>
   <div class="card kpi c-rose"><div class="icon"><?= icon('users') ?></div><div class="label">Total sessions</div>
     <div class="value"><?= fmt_num($cur['sessions']) ?></div><div class="foot"><?= fmt_delta($f($cur['sessions']), $f($prev['sessions'])) ?> vs prev.</div></div>
+  <div class="card kpi c-emerald"><div class="icon"><?= icon('award') ?></div><div class="label">Conversions</div>
+    <div class="value"><?= fmt_num($cur['conv']) ?></div><div class="foot"><?= $cur['conv'] === null ? 'GA4 key events not synced yet' : fmt_delta($f($cur['conv']), $f($prev['conv'])) . ' vs prev.' ?></div></div>
+</div>
+
+<div class="card" style="margin-bottom:20px">
+  <div class="card-h"><div><h3>Site health</h3><div class="sub"><?= $health ? 'Checked ' . e(time_ago($health['checked_at'])) : 'Runs with the daily crawl' ?></div></div></div>
+  <div class="card-b">
+    <?php if (!$health): ?><p class="muted" style="margin:0">No health check yet. It runs with the daily cron or “Run crawl”.</p><?php else:
+      $okHttp = $health['http_status'] >= 200 && $health['http_status'] < 400; ?>
+    <div class="stat-mini">
+      <div><b><span class="badge <?= $okHttp ? 'b-ok' : 'b-critical' ?>"><?= $okHttp ? 'Online' : 'DOWN ' . (int)$health['http_status'] ?></span></b><span>Uptime 30d: <?= $uptime === null ? '–' : number_format((float)$uptime, 1) . '%' ?></span></div>
+      <div><b style="<?= $health['ssl_days'] !== null && $health['ssl_days'] <= 14 ? 'color:#be123c' : '' ?>"><?= $health['ssl_days'] === null ? '–' : (int)$health['ssl_days'] . ' days' ?></b><span>SSL certificate left</span></div>
+      <div><b><?= $health['psi_score'] === null ? '–' : (int)$health['psi_score'] . '/100' ?></b><span>Mobile speed (PageSpeed)</span></div>
+      <div><b><?= $health['lcp_ms'] === null ? '–' : number_format($health['lcp_ms'] / 1000, 1) . ' s' ?></b><span>LCP (good &lt; 2.5 s)</span></div>
+      <div><b><?= $health['cls'] === null ? '–' : e($health['cls']) ?></b><span>CLS (good &lt; 0.1)</span></div>
+      <div><b><?= $health['ai_blocked'] === '' ? 'None' : count(explode(',', $health['ai_blocked'])) ?></b><span>AI bots blocked<?= $health['ai_blocked'] !== '' ? ': ' . e($health['ai_blocked']) : '' ?></span></div>
+    </div>
+    <?php endif; ?>
+  </div>
 </div>
 
 <div class="grid cols-2" style="margin-bottom:20px">

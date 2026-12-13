@@ -30,6 +30,7 @@ if ($cli) {
 if (!in_array($task, ['all', 'sync', 'crawl'], true)) {
     exit("Unknown task. Use all, sync or crawl.\n");
 }
+migrate();
 @set_time_limit(3600);
 ini_set('memory_limit', '512M');
 
@@ -55,6 +56,7 @@ out('Signature CRM cron – task: ' . $task . ', websites: ' . count($sites));
 log_activity('cron', "Task $task started for " . count($sites) . ' website(s)', 'ok', null);
 
 $report = [];
+$alerts = [];
 foreach ($sites as $site) {
     out('== ' . $site['name']);
     if ($task === 'all' || $task === 'sync') {
@@ -70,15 +72,28 @@ foreach ($sites as $site) {
             $report[] = ['site' => $site, 'crawl' => $r];
         }
     }
+    if ($task === 'all' || $task === 'crawl') {
+        try {
+            foreach (Health::run($site) as $a) {
+                $alerts[] = $site['name'] . ': ' . $a;
+                out('ALERT ' . $a);
+            }
+        } catch (Throwable $ex) {
+            out('Health check failed: ' . $ex->getMessage());
+        }
+    }
 }
+foreach ($alerts as $a) log_activity('health_alert', $a, 'error', null);
+$work = db()->query("SELECT w.*, s.name AS site_name, u.username FROM work_log w LEFT JOIN sites s ON s.id = w.site_id
+    LEFT JOIN users u ON u.id = w.user_id WHERE w.created_at > (NOW() - INTERVAL 1 DAY) ORDER BY s.name, w.id")->fetchAll();
 
 // cleanup old data
 db()->exec('DELETE FROM changes WHERE detected_at < (NOW() - INTERVAL 730 DAY)');
 db()->exec('DELETE FROM crawls WHERE started_at < (NOW() - INTERVAL 730 DAY)');
 db()->exec('DELETE FROM login_attempts WHERE attempted_at < (NOW() - INTERVAL 1 DAY)');
 
-if ($report && setting('report_enabled') === '1' && trim((string)setting('report_emails')) !== '') {
-    $sent = send_change_report($report);
+if (($report || $alerts || $work) && setting('report_enabled') === '1' && trim((string)setting('report_emails')) !== '') {
+    $sent = send_change_report($report, $alerts, $work);
     out($sent ? 'Email report sent.' : 'Email report could not be sent (mail() failed).');
 }
 
@@ -86,16 +101,30 @@ set_setting('last_cron', date('Y-m-d H:i:s'));
 out('Done.');
 flock($lock, LOCK_UN);
 
-function send_change_report(array $report): bool
+function send_change_report(array $report, array $alerts = [], array $work = []): bool
 {
     $to = implode(',', array_filter(array_map('trim', explode(',', (string)setting('report_emails'))), fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL)));
     if ($to === '') return false;
     $from = (string)setting('report_from');
     $total = array_sum(array_map(fn($r) => $r['crawl']['changes_count'], $report));
-    $subject = "Signature CRM – $total website change" . ($total === 1 ? '' : 's') . ' detected (' . date('j M Y') . ')';
+    $subject = ($alerts ? '⚠ ' . count($alerts) . ' alert(s), ' : '') . "Signature CRM – $total website change" . ($total === 1 ? '' : 's')
+        . ($work ? ', ' . count($work) . ' work log entr' . (count($work) === 1 ? 'y' : 'ies') : '') . ' (' . date('j M Y') . ')';
     $html = '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:720px">';
     $html .= '<div style="background:linear-gradient(120deg,#4f2bd9,#1fa2ff);color:#fff;padding:20px 24px;border-radius:12px">'
-        . '<h2 style="margin:0">Daily site change report</h2><p style="margin:6px 0 0">' . e(date('l j F Y')) . '</p></div>';
+        . '<h2 style="margin:0">Daily site report</h2><p style="margin:6px 0 0">' . e(date('l j F Y')) . '</p></div>';
+    if ($alerts) {
+        $html .= '<div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:10px;padding:12px 16px;margin-top:16px"><b style="color:#be123c">Site health alerts</b><ul style="margin:8px 0 0">';
+        foreach ($alerts as $a) $html .= '<li>' . e($a) . '</li>';
+        $html .= '</ul></div>';
+    }
+    if ($work) {
+        $html .= '<h3 style="margin:24px 0 8px">Work done in the last 24 hours</h3><table cellpadding="8" style="border-collapse:collapse;width:100%;font-size:13px">';
+        foreach ($work as $w) {
+            $html .= '<tr style="border-bottom:1px solid #e6e9f2"><td style="white-space:nowrap;font-weight:bold;vertical-align:top">' . e($w['site_name'] ?? '–') . '</td>'
+                . '<td style="white-space:pre-wrap">' . e($w['note']) . '<br><span style="color:#94a3b8">@' . e($w['username'] ?? '') . '</span></td></tr>';
+        }
+        $html .= '</table>';
+    }
     foreach ($report as $r) {
         $s = $r['site'];
         $st = db()->prepare('SELECT * FROM changes WHERE crawl_id = ? ORDER BY FIELD(severity, "critical","warning","info"), id LIMIT 100');

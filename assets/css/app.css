@@ -90,7 +90,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
 
 /* ---------- Cards / grid ---------- */
 .grid { display: grid; gap: 20px; }
-.kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 24px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 24px; }
 .cols-2 { grid-template-columns: 2fr 1fr; }
 .cols-even { grid-template-columns: 1fr 1fr; }
 .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--line); }
