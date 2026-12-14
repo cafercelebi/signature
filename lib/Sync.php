@@ -230,15 +230,23 @@ class Sync
     /** Google Ads clicks and cost, read through GA4 (needs Google Ads linked to the GA4 property). */
     private static function ads(array $site, string $from, string $to): string
     {
-        $rows = self::google()->ga4Report($site['ga4_property'], $from, $to, ['date'], ['advertiserAdClicks', 'advertiserAdCost']);
+        // GA4 only returns advertiser* metrics together with a campaign dimension,
+        // so ask per date + campaign and sum the campaigns back into one row per day.
+        $rows = self::google()->ga4Report($site['ga4_property'], $from, $to,
+            ['date', 'sessionCampaignName'], ['advertiserAdClicks', 'advertiserAdCost'], 100000);
+        $byDate = [];
+        foreach ($rows as $r) {
+            $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
+            $byDate[$d]['clicks'] = ($byDate[$d]['clicks'] ?? 0) + (int)$r['advertiserAdClicks'];
+            $byDate[$d]['cost'] = ($byDate[$d]['cost'] ?? 0) + (float)$r['advertiserAdCost'];
+        }
         $st = db()->prepare('INSERT INTO metrics_daily (site_id, d, ads_clicks, ads_cost) VALUES (?,?,?,?)
             ON DUPLICATE KEY UPDATE ads_clicks = VALUES(ads_clicks), ads_cost = VALUES(ads_cost)');
-        foreach ($rows as $r) {
-            $st->execute([$site['id'], substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2),
-                (int)$r['advertiserAdClicks'], round($r['advertiserAdCost'], 2)]);
+        foreach ($byDate as $d => $v) {
+            $st->execute([$site['id'], $d, $v['clicks'], round($v['cost'], 2)]);
         }
-        $clicks = array_sum(array_column($rows, 'advertiserAdClicks'));
-        return $rows ? "$clicks ad clicks, $" . number_format(array_sum(array_column($rows, 'advertiserAdCost')), 2) . ' spend'
+        $clicks = array_sum(array_column($byDate, 'clicks'));
+        return $byDate ? "$clicks ad clicks, $" . number_format(array_sum(array_column($byDate, 'cost')), 2) . ' spend'
             : 'no Google Ads data (link Google Ads to GA4: Admin → Product links)';
     }
 }
