@@ -59,4 +59,16 @@ class DataForSeoApi
         }
         return $out;
     }
+
+    /** Backlinks gained (first seen) and lost (last seen) in the last $days days, one per referring domain. */
+    public function backlinkChanges(string $domain, int $days = 30): array
+    {
+        $since = gmdate('Y-m-d H:i:s', strtotime("-$days days")) . ' +00:00';
+        $base = ['target' => $domain, 'mode' => 'one_per_domain', 'limit' => 100];
+        $new = $this->call('backlinks/backlinks/live', $base + [
+            'filters' => ['first_seen', '>', $since], 'order_by' => ['first_seen,desc']])['items'] ?? [];
+        $lost = $this->call('backlinks/backlinks/live', $base + [
+            'backlinks_status_type' => 'lost', 'filters' => ['last_seen', '>', $since], 'order_by' => ['last_seen,desc']])['items'] ?? [];
+        return ['new' => $new, 'lost' => $lost];
+    }
 }

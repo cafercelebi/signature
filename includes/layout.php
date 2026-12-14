@@ -36,6 +36,8 @@ function layout_start(string $title, string $active, ?array $sites = null, ?arra
         ['changes', 'Site Changes', 'changes'],
         ['keywords', 'Keywords & Pages', 'keywords'],
         ['crawls', 'Crawl History', 'crawls'],
+        ['declining', 'Declining Pages', 'chart'],
+        ['backlinks', 'Backlinks', 'sites'],
         ['aeo', 'AEO / GEO', 'target'],
         ['worklog', 'Work Log', 'log'],
     ];

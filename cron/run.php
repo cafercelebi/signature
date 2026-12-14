@@ -6,6 +6,7 @@
  *                     php .../cron/run.php sync      (only data sync)
  *                     php .../cron/run.php crawl     (only change crawl)
  *                     php .../cron/run.php all 3     (only site id 3)
+ *                     php .../cron/run.php uptime    (hourly: email when a site goes down / comes back)
  * URL:                https://your-domain/crm/cron/run.php?token=XXXX&task=all
  */
 declare(strict_types=1);
@@ -27,10 +28,36 @@ if ($cli) {
     $task = (string)($_GET['task'] ?? 'all');
     $only = (int)($_GET['site'] ?? 0);
 }
-if (!in_array($task, ['all', 'sync', 'crawl'], true)) {
-    exit("Unknown task. Use all, sync or crawl.\n");
+if (!in_array($task, ['all', 'sync', 'crawl', 'uptime'], true)) {
+    exit("Unknown task. Use all, sync, crawl or uptime.\n");
 }
 migrate();
+
+if ($task === 'uptime') {
+    // Own branch without the daily lock, so it still runs while a long daily sync is busy.
+    $alerts = [];
+    foreach (db()->query('SELECT * FROM sites WHERE active = 1 ORDER BY id') as $site) {
+        $url = Crawler::baseUrl($site) . '/';
+        $r = Http::get($url, [], 30);
+        if ($r['status'] < 200 || $r['status'] >= 400) {
+            sleep(20); // retry once so a single slow response is not reported as an outage
+            $r = Http::get($url, [], 30);
+        }
+        $up = $r['status'] >= 200 && $r['status'] < 400;
+        $was = setting('uptime_' . $site['id'], '1') === '1';
+        echo $site['name'] . ': ' . ($up ? 'up' : 'DOWN') . " (HTTP {$r['status']})\n";
+        if ($up !== $was) {
+            set_setting('uptime_' . $site['id'], $up ? '1' : '0');
+            $msg = $up ? 'is back ONLINE' : 'is DOWN (HTTP ' . $r['status'] . ($r['error'] ? ', ' . $r['error'] : '') . ')';
+            $alerts[] = $site['name'] . ' ' . $msg;
+            log_activity('uptime', $site['name'] . ' ' . $msg, $up ? 'ok' : 'error', null);
+        }
+    }
+    if ($alerts && setting('report_enabled') === '1' && trim((string)setting('report_emails')) !== '') {
+        send_change_report([], $alerts, []);
+    }
+    exit;
+}
 @set_time_limit(3600);
 ini_set('memory_limit', '512M');
 
@@ -107,7 +134,7 @@ function send_change_report(array $report, array $alerts = [], array $work = [])
     if ($to === '') return false;
     $from = (string)setting('report_from');
     $total = array_sum(array_map(fn($r) => $r['crawl']['changes_count'], $report));
-    $subject = ($alerts ? '⚠ ' . count($alerts) . ' alert(s), ' : '') . "Signature CRM – $total website change" . ($total === 1 ? '' : 's')
+    $subject = ($alerts ? '⚠ ' . count($alerts) . ' alert(s) – ' : '') . 'Signature CRM' . ($report ? " – $total website change" . ($total === 1 ? '' : 's') : '')
         . ($work ? ', ' . count($work) . ' work log entr' . (count($work) === 1 ? 'y' : 'ies') : '') . ' (' . date('j M Y') . ')';
     $html = '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:720px">';
     $html .= '<div style="background:linear-gradient(120deg,#4f2bd9,#1fa2ff);color:#fff;padding:20px 24px;border-radius:12px">'

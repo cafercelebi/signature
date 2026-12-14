@@ -218,7 +218,7 @@ function url_for(string $page, array $params = []): string
 function migrate(): void
 {
     $v = (int)setting('schema_version', '1');
-    if ($v >= 4) {
+    if ($v >= 5) {
         return;
     }
     $sql = [];
@@ -251,6 +251,15 @@ function migrate(): void
             $sql[] = "ALTER TABLE metrics_daily ADD COLUMN $col";
         }
     }
+    if ($v < 5) {
+        $sql[] = "CREATE TABLE IF NOT EXISTS page_trends (site_id INT UNSIGNED NOT NULL, page VARCHAR(700) NOT NULL,
+          clicks_cur INT NOT NULL DEFAULT 0, clicks_prev INT NOT NULL DEFAULT 0, impr_cur INT NOT NULL DEFAULT 0, impr_prev INT NOT NULL DEFAULT 0,
+          pos_cur DECIMAL(8,2) NULL, pos_prev DECIMAL(8,2) NULL, updated_at DATETIME NOT NULL, KEY (site_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+        $sql[] = "CREATE TABLE IF NOT EXISTS backlink_changes (site_id INT UNSIGNED NOT NULL, status VARCHAR(4) NOT NULL,
+          url_from TEXT NOT NULL, url_to TEXT NOT NULL, domain_from VARCHAR(255) NOT NULL DEFAULT '', anchor VARCHAR(500) NOT NULL DEFAULT '',
+          dofollow TINYINT(1) NOT NULL DEFAULT 0, domain_rank INT NULL, seen DATE NULL, fetched_at DATETIME NOT NULL, KEY (site_id, status))
+          ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+    }
     foreach ($sql as $q) {
         try {
             db()->exec($q);
@@ -258,5 +267,5 @@ function migrate(): void
             if ((int)($ex->errorInfo[1] ?? 0) !== 1060) throw $ex; // 1060 = column already exists
         }
     }
-    set_setting('schema_version', '4');
+    set_setting('schema_version', '5');
 }

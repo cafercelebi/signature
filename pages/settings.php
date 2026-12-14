@@ -152,6 +152,9 @@ layout_start('Settings & APIs', 'settings');
     <div class="card-b">
       <label class="lbl">Recommended – command line</label>
       <input type="text" readonly value="<?= e("$phpBin $cronPath all >/dev/null 2>&1") ?>" onclick="this.select()">
+      <label class="lbl" style="margin-top:14px">Hourly uptime check (add as a second cron job, every hour)</label>
+      <input type="text" readonly value="<?= e("$phpBin $cronPath uptime >/dev/null 2>&1") ?>" onclick="this.select()">
+      <div class="hint">Emails the report recipients only when a website goes down or comes back online.</div>
       <label class="lbl" style="margin-top:14px">Alternative – URL (if CLI PHP is not available)</label>
       <input type="text" readonly value="<?= e('wget -q -O /dev/null "' . $baseUrl . '/cron/run.php?token=' . setting('cron_token') . '&task=all"') ?>" onclick="this.select()">
       <form method="post" style="margin-top:10px"><?= csrf_field() ?><input type="hidden" name="action" value="new_token"><button class="btn btn-light btn-sm" type="submit" data-confirm="Generate a new token? The old URL will stop working.">Generate new token</button></form>

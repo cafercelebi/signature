@@ -26,6 +26,7 @@ class Sync
         if ($src === 'google') {
             if ($site['gsc_property'] !== '') {
                 $log[] = self::wrap('Search Console', fn() => self::gsc($site, $from, $to, $from28));
+                $log[] = self::wrap('Page trends', fn() => self::pageTrends($site, $from28, $to));
                 if (trim((string)($site['target_keywords'] ?? '')) !== '') {
                     $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $to));
                 }
@@ -165,7 +166,60 @@ class Sync
             ->execute([$site['id'], date('Y-m-d'), $o['organic_keywords'], $o['organic_traffic_est'], $o['top3'], $o['top10'],
                 $o['domain_rank'], $o['backlinks'], $o['ref_domains']]);
         $msg = sprintf('%s keywords, rank %s', $o['organic_keywords'] ?? '–', $o['domain_rank'] ?? '–');
-        return $msg . self::competitors($site, $api, $loc ?: 2036);
+        return $msg . self::competitors($site, $api, $loc ?: 2036) . self::backlinks($site, $api);
+    }
+
+    /** Weekly list of new and lost backlinks (DataForSEO). */
+    private static function backlinks(array $site, DataForSeoApi $api): string
+    {
+        // kept in settings, not the table: a week with no new/lost links leaves the table empty
+        $last = (string)setting('backlinks_checked_' . $site['id']);
+        if ($last !== '' && $last > date('Y-m-d H:i:s', strtotime('-7 days'))) return '; backlinks: up to date';
+        try {
+            $ch = $api->backlinkChanges(DataForSeoApi::domainOf($site['base_url']));
+        } catch (Throwable $ex) {
+            return '; backlinks failed: ' . $ex->getMessage(); // keep the keyword snapshot that was already saved
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('DELETE FROM backlink_changes WHERE site_id = ?')->execute([$site['id']]);
+        $ins = $pdo->prepare('INSERT INTO backlink_changes (site_id, status, url_from, url_to, domain_from, anchor, dofollow, domain_rank, seen, fetched_at)
+            VALUES (?,?,?,?,?,?,?,?,?,NOW())');
+        foreach (['new' => 'first_seen', 'lost' => 'last_seen'] as $status => $dateField) {
+            foreach ($ch[$status] as $b) {
+                $ins->execute([$site['id'], $status, (string)($b['url_from'] ?? ''), (string)($b['url_to'] ?? ''), (string)($b['domain_from'] ?? ''),
+                    mb_substr((string)($b['anchor'] ?? ''), 0, 500), empty($b['dofollow']) ? 0 : 1, $b['domain_from_rank'] ?? null,
+                    !empty($b[$dateField]) ? substr($b[$dateField], 0, 10) : null]);
+            }
+        }
+        $pdo->commit();
+        set_setting('backlinks_checked_' . $site['id'], date('Y-m-d H:i:s'));
+        return sprintf('; backlinks: %d new, %d lost', count($ch['new']), count($ch['lost']));
+    }
+
+    /** Clicks per page: last 28 days vs the 28 days before, to find declining pages. */
+    private static function pageTrends(array $site, string $from28, string $to): string
+    {
+        $g = self::google();
+        $prevTo = date('Y-m-d', strtotime("$from28 -1 day"));
+        $prevFrom = date('Y-m-d', strtotime("$prevTo -27 days"));
+        $rows = [];
+        foreach ([['cur', $from28, $to], ['prev', $prevFrom, $prevTo]] as [$k, $a, $b]) {
+            foreach ($g->gscQuery($site['gsc_property'], $a, $b, ['page'], 1000) as $r) {
+                $rows[$r['page']][$k] = $r;
+            }
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('DELETE FROM page_trends WHERE site_id = ?')->execute([$site['id']]);
+        $ins = $pdo->prepare('INSERT INTO page_trends (site_id, page, clicks_cur, clicks_prev, impr_cur, impr_prev, pos_cur, pos_prev, updated_at) VALUES (?,?,?,?,?,?,?,?,NOW())');
+        foreach ($rows as $page => $p) {
+            $ins->execute([$site['id'], mb_substr($page, 0, 700), $p['cur']['clicks'] ?? 0, $p['prev']['clicks'] ?? 0,
+                $p['cur']['impressions'] ?? 0, $p['prev']['impressions'] ?? 0,
+                isset($p['cur']) ? round($p['cur']['position'], 2) : null, isset($p['prev']) ? round($p['prev']['position'], 2) : null]);
+        }
+        $pdo->commit();
+        return count($rows) . ' pages compared';
     }
 
     /** Weekly DataForSEO overview of each competitor domain (weekly to save API credit). */
