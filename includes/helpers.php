@@ -218,7 +218,7 @@ function url_for(string $page, array $params = []): string
 function migrate(): void
 {
     $v = (int)setting('schema_version', '1');
-    if ($v >= 5) {
+    if ($v >= 6) {
         return;
     }
     $sql = [];
@@ -260,6 +260,12 @@ function migrate(): void
           dofollow TINYINT(1) NOT NULL DEFAULT 0, domain_rank INT NULL, seen DATE NULL, fetched_at DATETIME NOT NULL, KEY (site_id, status))
           ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
     }
+    if ($v < 6) {
+        foreach (["category VARCHAR(30) NOT NULL DEFAULT 'Other'", "title VARCHAR(200) NOT NULL DEFAULT ''",
+                  'hours DECIMAL(5,2) NULL', "page VARCHAR(500) NOT NULL DEFAULT ''"] as $col) {
+            $sql[] = "ALTER TABLE work_log ADD COLUMN $col";
+        }
+    }
     foreach ($sql as $q) {
         try {
             db()->exec($q);
@@ -267,5 +273,5 @@ function migrate(): void
             if ((int)($ex->errorInfo[1] ?? 0) !== 1060) throw $ex; // 1060 = column already exists
         }
     }
-    set_setting('schema_version', '5');
+    set_setting('schema_version', '6');
 }

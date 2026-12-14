@@ -148,7 +148,9 @@ function send_change_report(array $report, array $alerts = [], array $work = [])
         $html .= '<h3 style="margin:24px 0 8px">Work done in the last 24 hours</h3><table cellpadding="8" style="border-collapse:collapse;width:100%;font-size:13px">';
         foreach ($work as $w) {
             $html .= '<tr style="border-bottom:1px solid #e6e9f2"><td style="white-space:nowrap;font-weight:bold;vertical-align:top">' . e($w['site_name'] ?? '–') . '</td>'
-                . '<td style="white-space:pre-wrap">' . e($w['note']) . '<br><span style="color:#94a3b8">@' . e($w['username'] ?? '') . '</span></td></tr>';
+                . '<td><b>' . e($w['title'] !== '' ? $w['title'] : strtok($w['note'], "\n")) . '</b>'
+                . '<br><span style="color:#94a3b8">' . e($w['category']) . ($w['hours'] !== null ? ' · ' . (float)$w['hours'] . ' h' : '') . ($w['page'] !== '' ? ' · ' . e($w['page']) : '') . ' · @' . e($w['username'] ?? '') . '</span>'
+                . ($w['title'] !== '' && $w['note'] !== '' ? '<div style="white-space:pre-wrap;margin-top:4px">' . e($w['note']) . '</div>' : '') . '</td></tr>';
         }
         $html .= '</table>';
     }
