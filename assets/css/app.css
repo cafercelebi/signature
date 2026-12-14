@@ -73,7 +73,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
 .user-chip .meta b { font-size: 13px; display: block; }
 .user-chip .meta span { font-size: 11px; color: var(--ink-3); text-transform: capitalize; }
 .content { padding: 28px; max-width: 1480px; width: 100%; }
-.menu-toggle { display: none; background: none; border: 0; padding: 6px; cursor: pointer; }
+.menu-toggle { display: none; flex: 0 0 auto; background: none; border: 0; padding: 6px; margin-left: -6px; cursor: pointer; color: var(--ink); }
+.menu-toggle svg { width: 26px; height: 26px; }
 
 /* ---------- Hero ---------- */
 .hero {
@@ -248,7 +249,10 @@ select.compact { width: auto; padding: 8px 34px 8px 12px; }
 @media (max-width: 640px) {
   .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .content { padding: 16px; }
-  .topbar { padding: 0 16px; }
+  .topbar { padding: 0 16px; gap: 10px; }
+  .topbar h1 { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-switch { min-width: 0; }
+  .site-switch select.compact { max-width: 42vw; }
   .user-chip .meta { display: none; }
   .form-grid { grid-template-columns: 1fr; }
 }
