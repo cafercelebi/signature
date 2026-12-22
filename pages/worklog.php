@@ -10,20 +10,31 @@ const WORK_CATEGORIES = [
 $sites = visible_sites();
 $siteIds = array_map(fn($s) => (int)$s['id'], $sites);
 $admin = is_admin();
+$me = (int)current_user()['id'];
+// Everyone logs their own work; admins can also edit or delete other people's entries.
+$canManage = fn(array $row): bool => $admin || (int)$row['user_id'] === $me;
+$findEntry = function (int $id) {
+    $st = db()->prepare('SELECT * FROM work_log WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+};
 $errors = [];
 $blank = ['id' => 0, 'work_date' => date('Y-m-d'), 'site_id' => 0, 'category' => 'Content', 'title' => '', 'note' => '', 'hours' => '', 'page' => ''];
 $in = $blank;
 
 // Load an entry into the form for editing
-if ($admin && ($editId = (int)($_GET['edit'] ?? 0))) {
-    $st = db()->prepare('SELECT * FROM work_log WHERE id = ?');
-    $st->execute([$editId]);
-    $in = array_merge($blank, $st->fetch() ?: []);
+if (($editId = (int)($_GET['edit'] ?? 0)) && ($row = $findEntry($editId)) && $canManage($row)) {
+    $in = array_merge($blank, $row);
 }
 
 if (is_post()) {
     csrf_check();
-    require_admin();
+    $target = (int)($_POST['delete'] ?? $_POST['id'] ?? 0);
+    if ($target && (!($row = $findEntry($target)) || !$canManage($row))) {
+        http_response_code(403);
+        flash('error', 'You can only change your own work entries.');
+        redirect(url_for('worklog'));
+    }
     if (isset($_POST['delete'])) {
         db()->prepare('DELETE FROM work_log WHERE id = ?')->execute([(int)$_POST['delete']]);
         log_activity('worklog_delete', '#' . (int)$_POST['delete']);
@@ -104,7 +115,7 @@ arsort($byCat);
 $byDay = [];
 foreach ($rows as $r) $byDay[$r['work_date']][] = $r;
 $qs = ['month' => $month, 'site' => $fSite ?: null, 'cat' => $fCat ?: null];
-$showForm = $admin && ($errors || $in['id'] || isset($_GET['new']));
+$showForm = $errors || $in['id'] || isset($_GET['new']);
 
 layout_start('Work Log', 'worklog');
 ?>
@@ -123,7 +134,7 @@ layout_start('Work Log', 'worklog');
   </select>
   <div class="spacer"></div>
   <a class="btn btn-light btn-sm" href="<?= e(url_for('worklog', array_merge($qs, ['export' => 'csv']))) ?>">Export CSV</a>
-  <?php if ($admin): ?><a class="btn btn-primary btn-sm" href="<?= e(url_for('worklog', array_merge($qs, ['new' => 1]))) ?>#entry"><?= icon('plus') ?> New entry</a><?php endif; ?>
+  <a class="btn btn-primary btn-sm" href="<?= e(url_for('worklog', array_merge($qs, ['new' => 1]))) ?>#entry"><?= icon('plus') ?> New entry</a>
 </form>
 
 <div class="grid kpis">
@@ -161,7 +172,7 @@ layout_start('Work Log', 'worklog');
 <?php endif; ?>
 
 <?php if (!$byDay): ?>
-  <div class="card"><div class="empty"><b>No work logged for this period</b><?= $admin ? 'Click “New entry” to record what was done.' : 'Entries appear here when work is logged.' ?></div></div>
+  <div class="card"><div class="empty"><b>No work logged for this period</b>Click “New entry” to record what was done.</div></div>
 <?php endif; ?>
 <?php foreach ($byDay as $day => $items): $dayHours = array_sum(array_map(fn($r) => (float)$r['hours'], $items)); ?>
 <div class="card" style="margin-bottom:16px">
@@ -181,7 +192,7 @@ layout_start('Work Log', 'worklog');
               <span>by <?= e($r['full_name'] ?: ($r['username'] ?? 'deleted user')) ?></span>
             </div>
           </div>
-          <?php if ($admin): ?>
+          <?php if ($canManage($r)): ?>
             <div style="display:flex;gap:6px">
               <a class="btn btn-light btn-sm" href="<?= e(url_for('worklog', array_merge($qs, ['edit' => $r['id']]))) ?>#entry">Edit</a>
               <form method="post" onsubmit="return confirm('Delete this entry?')"><?= csrf_field() ?><button class="btn btn-light btn-sm" name="delete" value="<?= (int)$r['id'] ?>">Delete</button></form>
