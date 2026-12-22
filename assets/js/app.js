@@ -24,8 +24,7 @@
     });
   });
 
-  if (!window.DASH || !window.Chart) return;
-  var D = window.DASH, S = D.series;
+  if (!window.Chart) return;
 
   Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
   Chart.defaults.color = '#64748b';
@@ -41,6 +40,16 @@
     return g;
   }
   var grid = { color: 'rgba(148,163,184,.15)', drawBorder: false };
+
+  // Page charts: <canvas data-chart='{"type":..,"data":..,"options":..}'>
+  document.querySelectorAll('canvas[data-chart]').forEach(function (c) {
+    var cfg = JSON.parse(c.getAttribute('data-chart'));
+    cfg.options = Object.assign({ maintainAspectRatio: false, interaction: { mode: 'index', intersect: false } }, cfg.options || {});
+    new Chart(c.getContext('2d'), cfg);
+  });
+
+  if (!window.DASH) return;
+  var D = window.DASH, S = D.series;
 
   var el = document.getElementById('chartGsc');
   if (el) {

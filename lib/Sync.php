@@ -27,6 +27,7 @@ class Sync
             if ($site['gsc_property'] !== '') {
                 $log[] = self::wrap('Search Console', fn() => self::gsc($site, $from, $to, $from28));
                 $log[] = self::wrap('Page trends', fn() => self::pageTrends($site, $from28, $to));
+                $log[] = self::wrap('Question searches', fn() => self::questions($site, $from, $to));
                 if (trim((string)($site['target_keywords'] ?? '')) !== '') {
                     $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $to));
                 }
@@ -38,6 +39,7 @@ class Sync
                 // separate step: a missing key-event metric must not break the traffic sync
                 $log[] = self::wrap('Conversions', fn() => self::conversions($site, $from, $to));
                 $log[] = self::wrap('Google Ads', fn() => self::ads($site, $from, $to));
+                $log[] = self::wrap('AI traffic', fn() => self::aiTraffic($site, $from, $to));
             } else {
                 $log[] = [true, 'GA4: skipped (no property set for this site)'];
             }
@@ -166,7 +168,107 @@ class Sync
             ->execute([$site['id'], date('Y-m-d'), $o['organic_keywords'], $o['organic_traffic_est'], $o['top3'], $o['top10'],
                 $o['domain_rank'], $o['backlinks'], $o['ref_domains']]);
         $msg = sprintf('%s keywords, rank %s', $o['organic_keywords'] ?? '–', $o['domain_rank'] ?? '–');
-        return $msg . self::competitors($site, $api, $loc ?: 2036) . self::backlinks($site, $api);
+        return $msg . self::competitors($site, $api, $loc ?: 2036) . self::backlinks($site, $api) . self::aiOverviews($site, $api, $loc ?: 2036);
+    }
+
+    /** Weekly: does Google show an AI Overview for each target keyword, and does it cite this site (DataForSEO SERP). */
+    private static function aiOverviews(array $site, DataForSeoApi $api, int $loc): string
+    {
+        // shortcut: first 20 target keywords only (one paid SERP call each, run one by one); raise if the list grows.
+        $kws = array_slice(self::keywordList($site), 0, 20);
+        if (!$kws) return '';
+        $last = (string)setting('ai_overviews_checked_' . $site['id']);
+        if ($last !== '' && $last > date('Y-m-d H:i:s', strtotime('-7 days'))) return '; AI overviews: up to date';
+        $domain = DataForSeoApi::domainOf($site['base_url']);
+        $ins = db()->prepare('REPLACE INTO ai_overviews (site_id, keyword, d, has_overview, cited, cited_url, organic_pos) VALUES (?,?,?,?,?,?,?)');
+        $shown = $cited = 0;
+        foreach ($kws as $kw) {
+            try {
+                $r = $api->aiOverview($kw, $domain, $loc);
+            } catch (Throwable $ex) {
+                return '; AI overviews failed: ' . $ex->getMessage();
+            }
+            $shown += $r['has'] ? 1 : 0;
+            $cited += $r['cited'] ? 1 : 0;
+            $ins->execute([$site['id'], $kw, date('Y-m-d'), $r['has'] ? 1 : 0, $r['cited'] ? 1 : 0, mb_substr($r['url'], 0, 500), $r['pos']]);
+        }
+        set_setting('ai_overviews_checked_' . $site['id'], date('Y-m-d H:i:s'));
+        return sprintf('; AI overviews: %d of %d keywords, cited in %d', $shown, count($kws), $cited);
+    }
+
+    /** AI assistants as they appear in GA4 "session source" (label => pattern). */
+    public const AI_SOURCES = [
+        'ChatGPT' => '/chatgpt|openai/i',
+        'Perplexity' => '/perplexity/i',
+        'Gemini' => '/gemini|bard\./i',
+        'Copilot' => '/copilot/i',
+        'Claude' => '/claude|anthropic/i',
+        'Other AI' => '/you\.com|poe\.com|deepseek|meta\.ai|mistral|grok/i',
+    ];
+
+    public static function aiSource(string $source): ?string
+    {
+        foreach (self::AI_SOURCES as $label => $re) {
+            if (preg_match($re, $source)) return $label;
+        }
+        return null;
+    }
+
+    /** Sessions and key events from AI assistants, per day, assistant and landing page (GA4). */
+    private static function aiTraffic(array $site, string $from, string $to): string
+    {
+        $filter = ['filter' => ['fieldName' => 'sessionSource', 'stringFilter' => ['matchType' => 'FULL_REGEXP', 'caseSensitive' => false,
+            'value' => '.*(chatgpt|openai|perplexity|gemini|bard\.|copilot|claude|anthropic|you\.com|poe\.com|deepseek|meta\.ai|mistral|grok).*']]];
+        $rows = self::google()->ga4Report($site['ga4_property'], $from, $to, ['date', 'sessionSource', 'landingPage'], ['sessions', 'keyEvents'], 100000, $filter);
+        $agg = [];
+        foreach ($rows as $r) {
+            $label = self::aiSource($r['sessionSource']);
+            if ($label === null) continue;
+            $d = substr($r['date'], 0, 4) . '-' . substr($r['date'], 4, 2) . '-' . substr($r['date'], 6, 2);
+            $k = "$d|$label|" . mb_substr($r['landingPage'], 0, 500);
+            $agg[$k]['s'] = ($agg[$k]['s'] ?? 0) + (int)$r['sessions'];
+            $agg[$k]['e'] = ($agg[$k]['e'] ?? 0) + (int)$r['keyEvents'];
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('DELETE FROM ai_traffic WHERE site_id = ? AND d >= ?')->execute([$site['id'], $from]);
+        $ins = $pdo->prepare('INSERT INTO ai_traffic (site_id, d, source, page, sessions, key_events) VALUES (?,?,?,?,?,?)');
+        foreach ($agg as $k => $v) {
+            [$d, $label, $page] = explode('|', $k, 3);
+            $ins->execute([$site['id'], $d, $label, $page, $v['s'], $v['e']]);
+        }
+        $pdo->commit();
+        return array_sum(array_column($agg, 's')) . ' sessions from AI assistants';
+    }
+
+    /** Google searches phrased as questions (how / what / best / cost / near me ...), the queries AI answers compete for. */
+    public const QUESTION_RE = '^(how|what|which|who|where|when|why|can|do|does|is|are|should|will)\s|\b(best|cost|costs|price|prices|how much|near me|vs)\b';
+
+    public static function questionType(string $q): string
+    {
+        $q = mb_strtolower($q);
+        if (preg_match('/\b(cost|costs|price|prices|how much)\b/', $q)) return 'Cost / price';
+        if (preg_match('/\bnear me\b|^where\s/', $q)) return 'Where / near me';
+        if (preg_match('/\bbest\b|\bvs\b|^which\s/', $q)) return 'Best / compare';
+        if (preg_match('/^how\s/', $q)) return 'How';
+        if (preg_match('/^what\s/', $q)) return 'What';
+        return 'Other questions';
+    }
+
+    private static function questions(array $site, string $from, string $to): string
+    {
+        // shortcut: 25,000 rows (Search Console max per call); enough for these sites, page through startRow if it ever fills up.
+        $rows = self::google()->gscQuery($site['gsc_property'], $from, $to, ['date', 'query', 'page'], 25000,
+            [['dimension' => 'query', 'operator' => 'includingRegex', 'expression' => self::QUESTION_RE]]);
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('DELETE FROM question_queries WHERE site_id = ? AND d >= ?')->execute([$site['id'], $from]);
+        $ins = $pdo->prepare('INSERT INTO question_queries (site_id, d, query, page, clicks, impressions, position) VALUES (?,?,?,?,?,?,?)');
+        foreach ($rows as $r) {
+            $ins->execute([$site['id'], $r['date'], mb_substr($r['query'], 0, 255), mb_substr($r['page'], 0, 500), $r['clicks'], $r['impressions'], round($r['position'], 2)]);
+        }
+        $pdo->commit();
+        return count(array_unique(array_column($rows, 'query'))) . ' question queries';
     }
 
     /** Weekly list of new and lost backlinks (DataForSEO). */

@@ -38,8 +38,13 @@ function layout_start(string $title, string $active, ?array $sites = null, ?arra
         ['crawls', 'Crawl History', 'crawls'],
         ['declining', 'Declining Pages', 'chart'],
         ['backlinks', 'Backlinks', 'sites'],
-        ['aeo', 'AEO / GEO', 'target'],
         ['worklog', 'Work Log', 'log'],
+    ];
+    $ai = [
+        ['aeo', 'AEO Score', 'target'],
+        ['ai_traffic', 'AI Traffic', 'click'],
+        ['ai_questions', 'Question Searches', 'keywords'],
+        ['ai_overviews', 'AI Overviews', 'eye'],
     ];
     $admin = [
         ['sites', 'Websites', 'sites'],
@@ -80,6 +85,12 @@ function layout_start(string $title, string $active, ?array $sites = null, ?arra
         <a href="<?= e(url_for($p)) ?>" class="<?= $active === $p ? 'active' : '' ?>"><?= icon($ic) ?><span><?= e($label) ?></span>
           <?php if ($p === 'changes' && $newChanges > 0): ?><span class="badge b-critical"><?= $newChanges ?></span><?php endif; ?>
         </a>
+      <?php endforeach; ?>
+    </nav>
+    <div class="nav-label">AI search (AEO / GEO)</div>
+    <nav class="nav">
+      <?php foreach ($ai as [$p, $label, $ic]): ?>
+        <a href="<?= e(url_for($p)) ?>" class="<?= $active === $p ? 'active' : '' ?>"><?= icon($ic) ?><span><?= e($label) ?></span></a>
       <?php endforeach; ?>
     </nav>
     <?php if ($u['role'] === 'admin'): ?>

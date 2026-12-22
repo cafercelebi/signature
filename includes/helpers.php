@@ -218,7 +218,7 @@ function url_for(string $page, array $params = []): string
 function migrate(): void
 {
     $v = (int)setting('schema_version', '1');
-    if ($v >= 6) {
+    if ($v >= 7) {
         return;
     }
     $sql = [];
@@ -266,6 +266,19 @@ function migrate(): void
             $sql[] = "ALTER TABLE work_log ADD COLUMN $col";
         }
     }
+    if ($v < 7) {
+        $sql[] = "CREATE TABLE IF NOT EXISTS aeo_scores (site_id INT UNSIGNED NOT NULL, d DATE NOT NULL, passed INT NOT NULL, total INT NOT NULL,
+          failed TEXT NOT NULL, PRIMARY KEY (site_id, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+        $sql[] = "CREATE TABLE IF NOT EXISTS ai_traffic (site_id INT UNSIGNED NOT NULL, d DATE NOT NULL, source VARCHAR(30) NOT NULL,
+          page VARCHAR(500) NOT NULL DEFAULT '', sessions INT NOT NULL DEFAULT 0, key_events INT NOT NULL DEFAULT 0, KEY (site_id, d))
+          ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+        $sql[] = "CREATE TABLE IF NOT EXISTS question_queries (site_id INT UNSIGNED NOT NULL, d DATE NOT NULL, query VARCHAR(255) NOT NULL,
+          page VARCHAR(500) NOT NULL DEFAULT '', clicks INT NOT NULL DEFAULT 0, impressions INT NOT NULL DEFAULT 0, position DECIMAL(8,2) NULL,
+          KEY (site_id, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+        $sql[] = "CREATE TABLE IF NOT EXISTS ai_overviews (site_id INT UNSIGNED NOT NULL, keyword VARCHAR(190) NOT NULL, d DATE NOT NULL,
+          has_overview TINYINT(1) NOT NULL DEFAULT 0, cited TINYINT(1) NOT NULL DEFAULT 0, cited_url VARCHAR(500) NOT NULL DEFAULT '',
+          organic_pos INT NULL, PRIMARY KEY (site_id, keyword, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+    }
     foreach ($sql as $q) {
         try {
             db()->exec($q);
@@ -273,5 +286,5 @@ function migrate(): void
             if ((int)($ex->errorInfo[1] ?? 0) !== 1060) throw $ex; // 1060 = column already exists
         }
     }
-    set_setting('schema_version', '6');
+    set_setting('schema_version', '7');
 }

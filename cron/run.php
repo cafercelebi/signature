@@ -108,6 +108,11 @@ foreach ($sites as $site) {
         } catch (Throwable $ex) {
             out('Health check failed: ' . $ex->getMessage());
         }
+        try {
+            AiVisibility::save($site, AiVisibility::check($site));
+        } catch (Throwable $ex) {
+            out('AEO score failed: ' . $ex->getMessage());
+        }
     }
 }
 foreach ($alerts as $a) log_activity('health_alert', $a, 'error', null);

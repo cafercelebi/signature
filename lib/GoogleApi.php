@@ -72,10 +72,11 @@ class GoogleApi
     }
 
     /** Search Console search analytics query. */
-    public function gscQuery(string $property, string $from, string $to, array $dimensions, int $rowLimit = 1000): array
+    public function gscQuery(string $property, string $from, string $to, array $dimensions, int $rowLimit = 1000, array $filters = []): array
     {
         $site = 'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode($property);
         $body = ['startDate' => $from, 'endDate' => $to, 'dimensions' => $dimensions, 'rowLimit' => $rowLimit, 'dataState' => 'all'];
+        if ($filters) $body['dimensionFilterGroups'] = [['filters' => $filters]];
         try {
             $j = $this->post("$site/searchAnalytics/query", $body, 'https://www.googleapis.com/auth/webmasters.readonly');
         } catch (RuntimeException $ex) {
@@ -98,16 +99,18 @@ class GoogleApi
     }
 
     /** GA4 Data API runReport. Returns rows as assoc arrays keyed by dimension/metric names. */
-    public function ga4Report(string $propertyId, string $from, string $to, array $dimensions, array $metrics, int $limit = 10000): array
+    public function ga4Report(string $propertyId, string $from, string $to, array $dimensions, array $metrics, int $limit = 10000, ?array $dimensionFilter = null): array
     {
         $propertyId = preg_replace('/\D/', '', $propertyId);
         $url = "https://analyticsdata.googleapis.com/v1beta/properties/$propertyId:runReport";
-        $j = $this->post($url, [
+        $body = [
             'dateRanges' => [['startDate' => $from, 'endDate' => $to]],
             'dimensions' => array_map(fn($d) => ['name' => $d], $dimensions),
             'metrics' => array_map(fn($m) => ['name' => $m], $metrics),
             'limit' => $limit,
-        ], 'https://www.googleapis.com/auth/analytics.readonly');
+        ];
+        if ($dimensionFilter) $body['dimensionFilter'] = $dimensionFilter;
+        $j = $this->post($url, $body, 'https://www.googleapis.com/auth/analytics.readonly');
         $rows = [];
         foreach ($j['rows'] ?? [] as $row) {
             $r = [];

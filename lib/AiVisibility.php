@@ -62,6 +62,14 @@ class AiVisibility
         return array_keys($types);
     }
 
+    /** Keeps one score per day so the AEO page can chart progress. */
+    public static function save(array $site, array $r): void
+    {
+        $failed = array_values(array_map(fn($c) => $c[1], array_filter($r['checks'], fn($c) => !$c[2])));
+        db()->prepare('REPLACE INTO aeo_scores (site_id, d, passed, total, failed) VALUES (?,?,?,?,?)')
+            ->execute([$site['id'], date('Y-m-d'), count($r['checks']) - count($failed), count($r['checks']), json_encode($failed)]);
+    }
+
     /** @return array{checks: array, pages: array} */
     public static function check(array $site): array
     {
