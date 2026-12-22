@@ -27,6 +27,15 @@ if ($what === 'sync') {
     }
     redirect(url_for('dashboard', ['site' => $siteId]));
 }
+if ($what === 'summary') {
+    try {
+        Insights::aiSummary($site);
+        flash('success', 'New AI briefing written.');
+    } catch (Throwable $ex) {
+        flash('error', 'AI briefing failed: ' . $ex->getMessage());
+    }
+    redirect(url_for('dashboard', ['site' => $siteId]));
+}
 if ($what === 'crawl') {
     $r = Crawler::run($site);
     foreach (Health::run($site) as $a) flash('error', 'Health: ' . $a);

@@ -40,6 +40,12 @@ function layout_start(string $title, string $active, ?array $sites = null, ?arra
         ['backlinks', 'Backlinks', 'sites'],
         ['worklog', 'Work Log', 'log'],
     ];
+    $actions = [
+        ['quick_wins', 'Quick Wins', 'award'],
+        ['low_ctr', 'Low CTR Pages', 'click'],
+        ['competing', 'Competing Pages', 'sites'],
+        ['work_impact', 'Work Impact', 'chart'],
+    ];
     $ai = [
         ['aeo', 'AEO Score', 'target'],
         ['ai_traffic', 'AI Traffic', 'click'],
@@ -85,6 +91,12 @@ function layout_start(string $title, string $active, ?array $sites = null, ?arra
         <a href="<?= e(url_for($p)) ?>" class="<?= $active === $p ? 'active' : '' ?>"><?= icon($ic) ?><span><?= e($label) ?></span>
           <?php if ($p === 'changes' && $newChanges > 0): ?><span class="badge b-critical"><?= $newChanges ?></span><?php endif; ?>
         </a>
+      <?php endforeach; ?>
+    </nav>
+    <div class="nav-label">Action plan</div>
+    <nav class="nav">
+      <?php foreach ($actions as [$p, $label, $ic]): ?>
+        <a href="<?= e(url_for($p)) ?>" class="<?= $active === $p ? 'active' : '' ?>"><?= icon($ic) ?><span><?= e($label) ?></span></a>
       <?php endforeach; ?>
     </nav>
     <div class="nav-label">AI search (AEO / GEO)</div>

@@ -62,11 +62,16 @@
           { label: 'Clicks', data: S.clicks, yAxisID: 'y', borderColor: '#6d4aff', backgroundColor: grad(ctx, 'rgba(109,74,255,.35)', 'rgba(109,74,255,0)'),
             fill: true, tension: .35, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 5 },
           { label: 'Impressions', data: S.impr, yAxisID: 'y1', borderColor: '#00c2ff', backgroundColor: 'transparent',
-            tension: .35, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, pointHoverRadius: 5 }
+            tension: .35, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, pointHoverRadius: 5 },
+          { label: 'Work done', work: true, data: (S.work || []).map(function (w, i) { return w.length ? S.clicks[i] || 0 : null; }), yAxisID: 'y',
+            showLine: false, pointStyle: 'rectRot', pointRadius: 7, pointHoverRadius: 9, borderColor: '#fff', borderWidth: 2, backgroundColor: '#f59e0b' }
         ]
       },
       options: {
         maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { tooltip: { filter: function (i) { return !i.dataset.work || i.raw !== null; }, callbacks: { label: function (c) {
+          return c.dataset.work ? S.work[c.dataIndex].map(function (t) { return 'Work: ' + t; }) : c.dataset.label + ': ' + c.formattedValue;
+        } } } },
         scales: {
           x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } },
           y: { beginAtZero: true, grid: grid, title: { display: true, text: 'Clicks' } },

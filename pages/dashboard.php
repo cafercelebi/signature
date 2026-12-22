@@ -39,8 +39,14 @@ $f = fn($v) => $v === null ? null : (float)$v;
 
 $daily = db()->prepare('SELECT d, gsc_clicks, gsc_impressions, gsc_position, ga_sessions, ga_organic, ga_paid FROM metrics_daily WHERE site_id = ? AND d BETWEEN ? AND ? ORDER BY d');
 $daily->execute([$sid, $start, $end]);
-$series = ['labels' => [], 'clicks' => [], 'impr' => [], 'pos' => [], 'sessions' => [], 'organic' => [], 'paid' => []];
+$series = ['labels' => [], 'clicks' => [], 'impr' => [], 'pos' => [], 'sessions' => [], 'organic' => [], 'paid' => [], 'work' => []];
+// Work Log entries become markers on the search chart, so the effect of the work is visible.
+$wq = db()->prepare("SELECT work_date, title, category FROM work_log WHERE site_id = ? AND work_date BETWEEN ? AND ?");
+$wq->execute([$sid, $start, $end]);
+$workByDay = [];
+foreach ($wq as $w) $workByDay[$w['work_date']][] = ($w['title'] ?: $w['category']);
 foreach ($daily as $r) {
+    $series['work'][] = $workByDay[$r['d']] ?? [];
     $series['labels'][] = date('j M', strtotime($r['d']));
     $series['clicks'][] = $r['gsc_clicks'] === null ? null : (int)$r['gsc_clicks'];
     $series['impr'][] = $r['gsc_impressions'] === null ? null : (int)$r['gsc_impressions'];
@@ -91,6 +97,7 @@ $up->execute([$sid]);
 $uptime = $up->fetchColumn();
 
 $lastSync = setting('last_sync_' . $sid, '');
+$aiSummary = json_decode((string)setting('ai_summary_' . $sid), true);
 $hasData = (int)($cur['n'] ?? 0) > 0;
 ?>
 <section class="hero">
@@ -160,9 +167,24 @@ $hasData = (int)($cur['n'] ?? 0) > 0;
   </div>
 </div>
 
+<?php if ($aiSummary || is_admin()): ?>
+<div class="card" style="margin-bottom:20px">
+  <div class="card-h"><div><h3>Weekly AI briefing</h3><div class="sub"><?= $aiSummary ? 'Written by Claude ' . e(time_ago($aiSummary['at'])) . ' from this website\'s data' : 'A plain-English summary and the 3 most valuable actions, written weekly by Claude' ?></div></div>
+    <?php if (is_admin() && setting('anthropic_api_key') !== ''): ?>
+      <form method="post" action="<?= e(url_for('run')) ?>"><?= csrf_field() ?><input type="hidden" name="site_id" value="<?= $sid ?>"><input type="hidden" name="what" value="summary">
+        <button class="btn btn-light btn-sm" type="submit"><?= icon('refresh') ?> Write new briefing</button></form>
+    <?php endif; ?></div>
+  <div class="card-b">
+    <?php if ($aiSummary): ?><div style="white-space:pre-wrap;line-height:1.6"><?= e($aiSummary['text']) ?></div>
+    <?php elseif (setting('anthropic_api_key') === ''): ?><p class="muted" style="margin:0">Add a Claude API key under <a href="<?= e(url_for('settings')) ?>">Settings &amp; APIs</a> to get a weekly briefing (about US$0.05 per website per week).</p>
+    <?php else: ?><p class="muted" style="margin:0">The first briefing is written by the next daily cron run, or click “Write new briefing”.</p><?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>
+
 <div class="grid cols-2" style="margin-bottom:20px">
   <div class="card">
-    <div class="card-h"><div><h3>Search performance</h3><div class="sub">Google Search Console · clicks and impressions per day</div></div></div>
+    <div class="card-h"><div><h3>Search performance</h3><div class="sub">Google Search Console · clicks and impressions per day · ◆ = Work Log entry</div></div></div>
     <div class="card-b"><div class="chart-box"><canvas id="chartGsc"></canvas></div></div>
   </div>
   <div class="card">

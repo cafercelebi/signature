@@ -27,6 +27,9 @@ if (is_post()) {
         $pk = trim((string)($_POST['psi_api_key'] ?? ''));
         if ($pk !== '') set_setting('psi_api_key', $pk);
         if (!empty($_POST['clear_psi'])) set_setting('psi_api_key', '');
+        $ak = trim((string)($_POST['anthropic_api_key'] ?? ''));
+        if ($ak !== '') set_setting('anthropic_api_key', $ak);
+        if (!empty($_POST['clear_anthropic'])) set_setting('anthropic_api_key', '');
         set_setting('report_emails', trim((string)($_POST['report_emails'] ?? '')));
         set_setting('report_enabled', isset($_POST['report_enabled']) ? '1' : '0');
         set_setting('report_from', trim((string)($_POST['report_from'] ?? '')));
@@ -127,8 +130,16 @@ layout_start('Settings & APIs', 'settings');
           <?php if (setting('psi_api_key') !== ''): ?><label class="check" style="margin-top:8px"><input type="checkbox" name="clear_psi" value="1"> Remove saved key</label><?php endif; ?></div>
       </div>
     </div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-h"><div><h3>Claude AI (optional)</h3><div class="sub">Weekly AI briefing on the dashboard</div></div><?= setting('anthropic_api_key') !== '' ? '<span class="badge b-ok">saved</span>' : '<span class="badge b-muted">not set</span>' ?></div>
+      <div class="card-b form-grid">
+        <div class="full"><label class="lbl">API key</label><input type="password" name="anthropic_api_key" autocomplete="off" placeholder="<?= setting('anthropic_api_key') !== '' ? '•••••••• (saved)' : 'sk-ant-…' ?>">
+          <div class="hint">platform.claude.com → API keys. About US$0.05 per website per week (Claude Opus 5.5). Paste the key here only, never in emails or chat.</div>
+          <?php if (setting('anthropic_api_key') !== ''): ?><label class="check" style="margin-top:8px"><input type="checkbox" name="clear_anthropic" value="1"> Remove saved key</label><?php endif; ?></div>
+      </div>
+    </div>
     <div class="card">
-      <div class="card-h"><div><h3>Daily email report</h3><div class="sub">Sent after the daily crawl when there are changes, health alerts or new work log entries</div></div></div>
+      <div class="card-h"><div><h3>Daily email report</h3><div class="sub">Sent after the daily crawl when there are changes, health or traffic-drop alerts or new work log entries · a monthly report goes out on the 1st</div></div></div>
       <div class="card-b form-grid">
         <div class="full"><label class="check"><input type="checkbox" name="report_enabled" <?= setting('report_enabled') === '1' ? 'checked' : '' ?>> Send daily change report by email</label></div>
         <div class="full"><label class="lbl">Recipients</label><input type="text" name="report_emails" value="<?= e(setting('report_emails')) ?>" placeholder="seo@example.com, manager@example.com"><div class="hint">Comma separated.</div></div>

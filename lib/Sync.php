@@ -28,6 +28,8 @@ class Sync
                 $log[] = self::wrap('Search Console', fn() => self::gsc($site, $from, $to, $from28));
                 $log[] = self::wrap('Page trends', fn() => self::pageTrends($site, $to));
                 $log[] = self::wrap('Question searches', fn() => self::questions($site, $from, $to));
+                $log[] = self::wrap('Search opportunities', fn() => self::queryPages($site, $to));
+                $log[] = self::wrap('Work log pages', fn() => self::workPages($site, $to));
                 if (trim((string)($site['target_keywords'] ?? '')) !== '') {
                     $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $to));
                 }
@@ -303,12 +305,7 @@ class Sync
     private static function pageTrends(array $site, string $to): string
     {
         $g = self::google();
-        // Search Console lags 2-3 days and its newest day is partial: end the "now" window on the last full day,
-        // otherwise those empty days make every page look like it dropped.
-        $st = db()->prepare('SELECT MAX(d) FROM metrics_daily WHERE site_id = ? AND gsc_clicks IS NOT NULL');
-        $st->execute([$site['id']]);
-        $last = $st->fetchColumn();
-        $to = $last ? min($to, date('Y-m-d', strtotime("$last -1 day"))) : $to;
+        $to = self::gscEnd($site, $to);
         $from28 = date('Y-m-d', strtotime("$to -27 days"));
         $prevTo = date('Y-m-d', strtotime("$from28 -1 day"));
         $prevFrom = date('Y-m-d', strtotime("$prevTo -27 days"));
@@ -330,6 +327,54 @@ class Sync
         $pdo->commit();
         set_setting('page_trends_range_' . $site['id'], "$prevFrom|$prevTo|$from28|$to");
         return count($rows) . " pages compared ($from28 – $to vs $prevFrom – $prevTo)";
+    }
+
+    /** Last full Search Console day: GSC lags 2-3 days and its newest day is partial; empty days would look like drops. */
+    private static function gscEnd(array $site, string $to): string
+    {
+        $st = db()->prepare('SELECT MAX(d) FROM metrics_daily WHERE site_id = ? AND gsc_clicks IS NOT NULL');
+        $st->execute([$site['id']]);
+        $last = $st->fetchColumn();
+        return $last ? min($to, date('Y-m-d', strtotime("$last -1 day"))) : $to;
+    }
+
+    /** Query + page pairs of the last 28 full days: source for quick wins, low-CTR pages and competing pages. */
+    private static function queryPages(array $site, string $to): string
+    {
+        $to = self::gscEnd($site, $to);
+        // shortcut: 25,000 rows (Search Console max per call); plenty for these sites, page with startRow if it fills up.
+        $rows = self::google()->gscQuery($site['gsc_property'], date('Y-m-d', strtotime("$to -27 days")), $to, ['query', 'page'], 25000);
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('DELETE FROM query_pages WHERE site_id = ?')->execute([$site['id']]);
+        $ins = $pdo->prepare('INSERT INTO query_pages (site_id, query, page, clicks, impressions, position) VALUES (?,?,?,?,?,?)');
+        foreach ($rows as $r) {
+            $ins->execute([$site['id'], mb_substr($r['query'], 0, 255), mb_substr($r['page'], 0, 500), $r['clicks'], $r['impressions'], round($r['position'], 2)]);
+        }
+        $pdo->commit();
+        return count($rows) . ' search/page pairs';
+    }
+
+    /** Daily Search Console numbers for each page named in the Work Log, to measure before/after impact. */
+    private static function workPages(array $site, string $to): string
+    {
+        $st = db()->prepare("SELECT DISTINCT page FROM work_log WHERE site_id = ? AND page <> '' AND work_date >= (CURDATE() - INTERVAL 180 DAY)");
+        $st->execute([$site['id']]);
+        $pages = $st->fetchAll(PDO::FETCH_COLUMN);
+        if (!$pages) return 'no pages in the Work Log';
+        $from = date('Y-m-d', strtotime("$to -210 days")); // 28 days before the oldest entry
+        $pdo = db();
+        $ins = $pdo->prepare('INSERT INTO page_daily (site_id, page, d, clicks, impressions, position) VALUES (?,?,?,?,?,?)');
+        foreach ($pages as $page) {
+            $url = rtrim($site['base_url'], '/') . '/' . ltrim($page, '/');
+            $rows = self::google()->gscQuery($site['gsc_property'], $from, $to, ['date'], 1000,
+                [['dimension' => 'page', 'operator' => 'equals', 'expression' => $url]]);
+            $pdo->beginTransaction();
+            $pdo->prepare('DELETE FROM page_daily WHERE site_id = ? AND page = ?')->execute([$site['id'], $page]);
+            foreach ($rows as $r) $ins->execute([$site['id'], $page, $r['date'], $r['clicks'], $r['impressions'], round($r['position'], 2)]);
+            $pdo->commit();
+        }
+        return count($pages) . ' page(s) measured';
     }
 
     /** Weekly DataForSEO overview of each competitor domain (weekly to save API credit). */

@@ -90,6 +90,19 @@ foreach ($sites as $site) {
         foreach (Sync::site($site) as [$ok, $msg]) {
             out(($ok ? 'OK   ' : 'FAIL ') . $msg);
         }
+        foreach (Insights::dropAlerts($site) as $a) {
+            $alerts[] = $site['name'] . ': ' . $a;
+            out('ALERT ' . $a);
+        }
+        $last = json_decode((string)setting('ai_summary_' . $site['id']), true);
+        if (setting('anthropic_api_key') !== '' && (!$last || $last['at'] < date('Y-m-d H:i:s', strtotime('-7 days')))) {
+            try {
+                Insights::aiSummary($site);
+                out('AI briefing written.');
+            } catch (Throwable $ex) {
+                out('AI briefing failed: ' . $ex->getMessage());
+            }
+        }
     }
     if (($task === 'all' || $task === 'crawl') && (int)$site['crawl_enabled'] === 1) {
         $r = Crawler::run($site);
@@ -129,15 +142,21 @@ if (($report || $alerts || $work) && setting('report_enabled') === '1' && trim((
     out($sent ? 'Email report sent.' : 'Email report could not be sent (mail() failed).');
 }
 
+// Monthly report for last month, once, on the first run of a new month.
+if (($task === 'all' || $task === 'sync') && !$only && setting('monthly_report_sent') !== date('Y-m')
+    && setting('report_enabled') === '1' && trim((string)setting('report_emails')) !== '') {
+    $month = date('Y-m', strtotime('first day of last month'));
+    $ok = send_html_mail('Signature CRM – monthly report ' . date('F Y', strtotime("$month-01")), Insights::monthlyReport($sites, $month));
+    if ($ok) set_setting('monthly_report_sent', date('Y-m'));
+    out($ok ? 'Monthly report sent.' : 'Monthly report could not be sent.');
+}
+
 set_setting('last_cron', date('Y-m-d H:i:s'));
 out('Done.');
 flock($lock, LOCK_UN);
 
 function send_change_report(array $report, array $alerts = [], array $work = []): bool
 {
-    $to = implode(',', array_filter(array_map('trim', explode(',', (string)setting('report_emails'))), fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL)));
-    if ($to === '') return false;
-    $from = (string)setting('report_from');
     $total = array_sum(array_map(fn($r) => $r['crawl']['changes_count'], $report));
     $subject = ($alerts ? '⚠ ' . count($alerts) . ' alert(s) – ' : '') . 'Signature CRM' . ($report ? " – $total website change" . ($total === 1 ? '' : 's') : '')
         . ($work ? ', ' . count($work) . ' work log entr' . (count($work) === 1 ? 'y' : 'ies') : '') . ' (' . date('j M Y') . ')';
@@ -180,6 +199,14 @@ function send_change_report(array $report, array $alerts = [], array $work = [])
         $html .= '</table>';
     }
     $html .= '<p style="color:#94a3b8;font-size:12px;margin-top:24px">Sent by Signature CRM.</p></div>';
+    return send_html_mail($subject, $html);
+}
+
+function send_html_mail(string $subject, string $html): bool
+{
+    $to = implode(',', array_filter(array_map('trim', explode(',', (string)setting('report_emails'))), fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL)));
+    if ($to === '') return false;
+    $from = (string)setting('report_from');
     $headers = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
     if ($from !== '' && filter_var($from, FILTER_VALIDATE_EMAIL)) {
         $headers .= "From: Signature CRM <$from>\r\n";

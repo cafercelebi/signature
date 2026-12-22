@@ -5,7 +5,7 @@
 declare(strict_types=1);
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_VERSION', '2.4.1');
+define('APP_VERSION', '2.5.0');
 define('APP_NAME', 'Signature CRM');
 
 if (!is_file(APP_ROOT . '/config.php')) {
@@ -36,6 +36,7 @@ require_once APP_ROOT . '/lib/Sync.php';
 require_once APP_ROOT . '/lib/Crawler.php';
 require_once APP_ROOT . '/lib/AiVisibility.php';
 require_once APP_ROOT . '/lib/Health.php';
+require_once APP_ROOT . '/lib/Insights.php';
 
 function cfg(string $key, $default = null)
 {

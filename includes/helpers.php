@@ -59,7 +59,7 @@ function client_ip(): string
 
 /* ---------- Settings (secrets encrypted with APP_KEY) ---------- */
 
-const SECRET_SETTINGS = ['google_sa_json', 'dataforseo_password', 'cron_token', 'psi_api_key'];
+const SECRET_SETTINGS = ['google_sa_json', 'dataforseo_password', 'cron_token', 'psi_api_key', 'anthropic_api_key'];
 
 function encrypt_secret(string $plain): string
 {
@@ -218,7 +218,7 @@ function url_for(string $page, array $params = []): string
 function migrate(): void
 {
     $v = (int)setting('schema_version', '1');
-    if ($v >= 7) {
+    if ($v >= 8) {
         return;
     }
     $sql = [];
@@ -279,6 +279,13 @@ function migrate(): void
           has_overview TINYINT(1) NOT NULL DEFAULT 0, cited TINYINT(1) NOT NULL DEFAULT 0, cited_url VARCHAR(500) NOT NULL DEFAULT '',
           organic_pos INT NULL, PRIMARY KEY (site_id, keyword, d)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
     }
+    if ($v < 8) {
+        $sql[] = "CREATE TABLE IF NOT EXISTS query_pages (site_id INT UNSIGNED NOT NULL, query VARCHAR(255) NOT NULL, page VARCHAR(500) NOT NULL,
+          clicks INT NOT NULL DEFAULT 0, impressions INT NOT NULL DEFAULT 0, position DECIMAL(8,2) NULL, KEY (site_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+        $sql[] = "CREATE TABLE IF NOT EXISTS page_daily (site_id INT UNSIGNED NOT NULL, page VARCHAR(500) NOT NULL, d DATE NOT NULL,
+          clicks INT NOT NULL DEFAULT 0, impressions INT NOT NULL DEFAULT 0, position DECIMAL(8,2) NULL, KEY (site_id, page(100), d))
+          ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+    }
     foreach ($sql as $q) {
         try {
             db()->exec($q);
@@ -286,5 +293,5 @@ function migrate(): void
             if ((int)($ex->errorInfo[1] ?? 0) !== 1060) throw $ex; // 1060 = column already exists
         }
     }
-    set_setting('schema_version', '7');
+    set_setting('schema_version', '8');
 }
