@@ -21,6 +21,9 @@ $rows = $st->fetchAll();
 $u = db()->prepare('SELECT MAX(updated_at) FROM page_trends WHERE site_id = ?');
 $u->execute([$sid]);
 $updated = $u->fetchColumn();
+$span = explode('|', (string)setting('page_trends_range_' . $sid));
+$fmt = fn($d) => date('j M', strtotime($d));
+$period = count($span) === 4 ? $fmt($span[2]) . ' – ' . $fmt($span[3]) . ' vs ' . $fmt($span[0]) . ' – ' . $fmt($span[1]) : 'Last 28 days vs the 28 days before';
 ?>
 <div class="toolbar">
   <div class="seg">
@@ -30,7 +33,7 @@ $updated = $u->fetchColumn();
   </div>
 </div>
 <div class="card">
-  <div class="card-h"><div><h3>Pages losing Google clicks</h3><div class="sub">Last 28 days vs the 28 days before · Search Console · updated <?= e(time_ago($updated ?: null)) ?></div></div>
+  <div class="card-h"><div><h3>Pages losing Google clicks</h3><div class="sub"><?= e($period) ?> · Search Console · updated <?= e(time_ago($updated ?: null)) ?></div></div>
     <span class="badge <?= $rows ? 'b-warning' : 'b-ok' ?>"><?= count($rows) ?> page<?= count($rows) === 1 ? '' : 's' ?></span></div>
   <div class="table-wrap">
   <?php if (!$updated): ?><div class="empty"><b>No data yet</b>Appears after the next “Sync data”.</div>

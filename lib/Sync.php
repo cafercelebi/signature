@@ -26,7 +26,7 @@ class Sync
         if ($src === 'google') {
             if ($site['gsc_property'] !== '') {
                 $log[] = self::wrap('Search Console', fn() => self::gsc($site, $from, $to, $from28));
-                $log[] = self::wrap('Page trends', fn() => self::pageTrends($site, $from28, $to));
+                $log[] = self::wrap('Page trends', fn() => self::pageTrends($site, $to));
                 $log[] = self::wrap('Question searches', fn() => self::questions($site, $from, $to));
                 if (trim((string)($site['target_keywords'] ?? '')) !== '') {
                     $log[] = self::wrap('Target keywords', fn() => self::targetKeywords($site, $to));
@@ -300,9 +300,16 @@ class Sync
     }
 
     /** Clicks per page: last 28 days vs the 28 days before, to find declining pages. */
-    private static function pageTrends(array $site, string $from28, string $to): string
+    private static function pageTrends(array $site, string $to): string
     {
         $g = self::google();
+        // Search Console lags 2-3 days and its newest day is partial: end the "now" window on the last full day,
+        // otherwise those empty days make every page look like it dropped.
+        $st = db()->prepare('SELECT MAX(d) FROM metrics_daily WHERE site_id = ? AND gsc_clicks IS NOT NULL');
+        $st->execute([$site['id']]);
+        $last = $st->fetchColumn();
+        $to = $last ? min($to, date('Y-m-d', strtotime("$last -1 day"))) : $to;
+        $from28 = date('Y-m-d', strtotime("$to -27 days"));
         $prevTo = date('Y-m-d', strtotime("$from28 -1 day"));
         $prevFrom = date('Y-m-d', strtotime("$prevTo -27 days"));
         $rows = [];
@@ -321,7 +328,8 @@ class Sync
                 isset($p['cur']) ? round($p['cur']['position'], 2) : null, isset($p['prev']) ? round($p['prev']['position'], 2) : null]);
         }
         $pdo->commit();
-        return count($rows) . ' pages compared';
+        set_setting('page_trends_range_' . $site['id'], "$prevFrom|$prevTo|$from28|$to");
+        return count($rows) . " pages compared ($from28 – $to vs $prevFrom – $prevTo)";
     }
 
     /** Weekly DataForSEO overview of each competitor domain (weekly to save API credit). */
